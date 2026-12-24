@@ -64,7 +64,7 @@ final class CardIconLayoutHooks {
         for (String name : new String[]{"container", "deviceCenterText", "tileIcon", "secondIcon", "thirdIcon"}) device.getField(name);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(EDIT_PANEL, "createTileView", chain -> {
             Object result = chain.proceed();
             Object record = chain.getArg(0);

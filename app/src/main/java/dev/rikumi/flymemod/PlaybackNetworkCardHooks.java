@@ -75,7 +75,7 @@ final class PlaybackNetworkCardHooks {
         tileStateChanged=custom.getMethod("handleStateChanged",state);
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ClassNotFoundException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ClassNotFoundException {
         for (String name:new String[]{PAGES+"$TilePageAdapter",panelType.getName(),
                 "com.flyme.systemui.controlcenter.phone.MzQSPanelController"}) {
             for (Method method:panelType.getClassLoader().loadClass(name).getDeclaredMethods())

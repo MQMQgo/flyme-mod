@@ -22,7 +22,7 @@ final class WifiLabelHooks {
         Resources.class.getDeclaredMethod("getText", int.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(Resources.class.getName(), "getText", chain -> {
             CharSequence result = (CharSequence) chain.proceed();
             if (result == null || !result.toString().contains("无线网络")) return result;

@@ -67,7 +67,7 @@ final class LauncherIconEditHooks {
         loader.loadClass(CONTAINER).getDeclaredMethod("setShortcuts", LayoutInflater.class, List.class, boolean.class);
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         try {
             LauncherIconFileChooser.install(loader, installer, deoptimize);
         } catch (ReflectiveOperationException | RuntimeException error) {

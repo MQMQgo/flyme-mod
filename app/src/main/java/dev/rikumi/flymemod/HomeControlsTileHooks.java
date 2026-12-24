@@ -7,22 +7,19 @@ import android.os.Handler;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.Executor;
-import android.content.SharedPreferences;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.function.BiConsumer;
 
 /** Opens Flyme 12.6's native Controls UI from the module-owned custom tile. */
 final class HomeControlsTileHooks {
-    private final SharedPreferences preferences;
     private final BiConsumer<String, Throwable> logger;
 
-    HomeControlsTileHooks(SharedPreferences preferences, BiConsumer<String, Throwable> logger) {
-        this.preferences = preferences;
+    HomeControlsTileHooks(BiConsumer<String, Throwable> logger) {
         this.logger = logger;
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         Class<?> expandable = Class.forName("com.android.systemui.animation.Expandable", false, loader);
         Class.forName("com.android.systemui.qs.external.CustomTile", false, loader)
                 .getDeclaredMethod("handleClick", expandable);

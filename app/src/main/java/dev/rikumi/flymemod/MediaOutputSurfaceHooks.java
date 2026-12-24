@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 final class MediaOutputSurfaceHooks {
-    static void install(ClassLoader loader, SignalHooks.Installer installer,
+    static void install(ClassLoader loader, HookInstaller installer,
             Consumer<Context> settings, BooleanSupplier light, BooleanSupplier saturation,
             IntSupplier color, Consumer<View> contour, Consumer<View> backdrop,
             BooleanSupplier dark, IntSupplier darkColor)

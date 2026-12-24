@@ -75,7 +75,7 @@ final class LauncherMenuPillHooks {
         this.linearHapticConstant = resolveLinearHapticConstant(loader);
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         installer.hook(POPUP_CONTAINER, "onInterceptTouchEvent", chain -> {
             ViewGroup popup = (ViewGroup) chain.getThisObject();

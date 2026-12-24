@@ -43,7 +43,7 @@ final class CircleTileHooks {
         updatePath = smoothClass.getMethod("updatePathAndBitmap");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(TILE, "updateResources", chain -> {
             Object result = chain.proceed(); apply((View) chain.getThisObject()); return result;
         });

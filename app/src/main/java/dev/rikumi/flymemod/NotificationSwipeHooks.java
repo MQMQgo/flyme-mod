@@ -52,7 +52,7 @@ final class NotificationSwipeHooks {
         helperClass.getDeclaredMethod("getViewTranslationAnimator", View.class, float.class, ValueAnimator.AnimatorUpdateListener.class);
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         installer.hook(HELPER, "onDownUpdate", chain -> {
             Object result = chain.proceed();
             Object helper = chain.getThisObject();

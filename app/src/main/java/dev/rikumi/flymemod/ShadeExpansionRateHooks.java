@@ -85,7 +85,7 @@ final class ShadeExpansionRateHooks {
         flowValue = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         ClassLoader loader = centerSetHeight.getDeclaringClass().getClassLoader();
         for (String methodName : new String[]{"instantCollapse", "abortAnimations"}) {
             if (optionalMethod(centerSetHeight.getDeclaringClass(), methodName) != null) {

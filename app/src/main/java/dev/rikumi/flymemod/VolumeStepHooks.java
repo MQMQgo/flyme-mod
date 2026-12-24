@@ -23,7 +23,7 @@ final class VolumeStepHooks {
         audio = panel.getField("mAudioManager");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(PANEL, "postVolumeChanged", chain -> {
             Object panel = chain.getThisObject();
             settings.accept((Context) context.get(panel));

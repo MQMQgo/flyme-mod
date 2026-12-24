@@ -275,7 +275,7 @@ final class TileBackdropHooks {
         }
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         if (batchCompositor != null) batchCompositor.install(installer);
         ShadeMotionBudget.addSettledListener(this::refresh);
         for(String host:new String[]{"com.android.systemui.qs.QSTileHost","com.android.systemui.qs.QSHostAdapter"}) {
@@ -355,7 +355,7 @@ final class TileBackdropHooks {
         }, regionArray, long.class);
     }
 
-    private void installPositionUpdateOptimization(SignalHooks.Installer installer) {
+    private void installPositionUpdateOptimization(HookInstaller installer) {
         try {
             Class<?> drawable = trackerNode.getDeclaringClass();
             ClassLoader loader = drawable.getClassLoader();

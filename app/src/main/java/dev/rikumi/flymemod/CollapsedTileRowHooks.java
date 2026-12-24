@@ -82,7 +82,7 @@ final class CollapsedTileRowHooks {
         updateMin=qs.getMethod("updateMinHeight");getHeight=qs.getMethod("getExpansionHeight");setHeight=qs.getMethod("setExpansionHeight",float.class);
     }
 
-    void install(SignalHooks.Installer installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
         ClassLoader loader=miniView.getDeclaringClass().getClassLoader();
         for(String name:new String[]{CONTROLLER,MINI,"com.flyme.systemui.controlcenter.phone.MzQSPanel",
                 "com.flyme.systemui.controlcenter.phone.MzQSPanelController",IMPL,QS})

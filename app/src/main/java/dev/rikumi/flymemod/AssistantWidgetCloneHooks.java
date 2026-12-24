@@ -12,7 +12,7 @@ final class AssistantWidgetCloneHooks {
     private final BiConsumer<String, Throwable> log;
     AssistantWidgetCloneHooks(BiConsumer<String, Throwable> log) { this.log = log; }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         Class<?> helper = loader.loadClass("o2.z");
         Method instance = helper.getDeclaredMethod("v");
         Method preferences = helper.getDeclaredMethod("w");

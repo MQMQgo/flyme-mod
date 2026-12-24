@@ -52,7 +52,7 @@ final class CombinedNotificationWidthHooks {
         topPosition=shared.getType().getMethod("getTopPosition");setTopPosition=shared.getType().getMethod("setTopPosition",float.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("android.view.ViewGroup","dispatchDraw",chain->{
             if(panels.isEmpty()) return chain.proceed();
             WeakReference<State> reference=panels.get(chain.getThisObject());

@@ -20,7 +20,7 @@ final class LockWidgetStartupHooks {
         this.enabled = enabled;
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(LAYOUT, "onFinishInflate", chain -> {
             Object result = chain.proceed();
             ViewGroup layout = (ViewGroup) chain.getThisObject();

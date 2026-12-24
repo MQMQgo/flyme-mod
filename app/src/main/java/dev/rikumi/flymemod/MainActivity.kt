@@ -1,9 +1,6 @@
 package dev.rikumi.flymemod
 
-import android.app.Activity
 import android.os.Bundle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.activity.ComponentActivity
@@ -26,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,63 +44,34 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
-
 private const val PAGE_TRANSITION_MS = 240
-private const val DISABLED_APPS_ID = "disabled_apps"
-private const val CAMERA_ADVANCED_PIPELINE_PAGE = "camera_advanced_pipeline"
-private const val FULLY_HIDDEN_APPS_PAGE = "fully_hidden_apps"
-private const val ROOT_ENV_APPS_PAGE = "root_env_apps"
 
 private data class Category(
     val id: String,
     val title: String,
     val icon: Int,
     val iconForeground: Color,
-    val colorosIcon: Boolean = false,
 )
 
 private object SettingsHomeColors {
     // Flyme Settings 的 fd_sys_color_primary_* 主题色。
     val blueForeground = Color(0xFF206CFF)
     val cyanForeground = Color(0xFF02BEBF)
-    val greenForeground = Color(0xFF35C44F)
-    // Extracted from Flyme Settings res/drawable/mz_function_list_ic_display.xml.
-    val yellowForeground = Color(0xFFFFBE0A)
-    val orangeForeground = Color(0xFFFF7024)
-    val redForeground = Color(0xFFE42D22)
 }
 
-private val CATEGORY_GROUPS: List<List<Category>> = listOf(
-    listOf(
-        Category("desktop", "桌面", R.drawable.ic_coloros_category_grid_view, SettingsHomeColors.blueForeground, true),
-        Category("quick_settings", "控制中心", R.drawable.ic_coloros_category_tune, SettingsHomeColors.cyanForeground, true),
-        Category("notification", "通知中心与状态栏", R.drawable.ic_coloros_category_community, SettingsHomeColors.cyanForeground, true),
-        Category("lockscreen", "锁屏", R.drawable.ic_coloros_category_lock, SettingsHomeColors.greenForeground, true),
-    ),
-    listOf(
-        Category("hidden_apps", "隐藏应用", R.drawable.ic_coloros_category_hide, SettingsHomeColors.yellowForeground, true),
-        Category(DISABLED_APPS_ID, "停用应用", R.drawable.ic_coloros_category_blocklist, SettingsHomeColors.yellowForeground, true),
-        Category("navigation", "导航与手势", R.drawable.ic_coloros_category_backup, SettingsHomeColors.yellowForeground, true),
-    ),
-    listOf(
-        Category("system_cleanup", "系统净化", R.drawable.ic_coloros_category_tune, SettingsHomeColors.orangeForeground, true),
-        Category("system_fonts", "系统字体", R.drawable.ic_coloros_category_translate, SettingsHomeColors.orangeForeground, true),
-        Category("hidden_notifications", "隐藏通知", R.drawable.ic_coloros_category_hide, SettingsHomeColors.redForeground, true),
-        Category("storage", "杂项设置", R.drawable.ic_coloros_category_settings, SettingsHomeColors.redForeground, true),
-    ),
+private val CATEGORIES = listOf(
+    Category("desktop", "桌面", R.drawable.ic_coloros_category_grid_view, SettingsHomeColors.blueForeground),
+    Category("quick_settings", "控制中心", R.drawable.ic_coloros_category_tune, SettingsHomeColors.cyanForeground),
+    Category("notification", "通知中心与状态栏", R.drawable.ic_coloros_category_community, SettingsHomeColors.cyanForeground),
 )
-
-private val CATEGORIES = CATEGORY_GROUPS.flatten()
 
 class MainActivity : ComponentActivity() {
     private var requestedPage by mutableStateOf<String?>(null)
     private var pageRequest by mutableIntStateOf(0)
     private var resumeRequest by mutableIntStateOf(0)
-    private var hiddenAppsMigrationPromptRequest by mutableIntStateOf(0)
 
     private fun readPageRequest() {
-        val page = intent.getStringExtra(ModuleSettings.SETTINGS_PAGE_EXTRA)
-        requestedPage = page
+        requestedPage = intent.getStringExtra(ModuleSettings.SETTINGS_PAGE_EXTRA)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -124,10 +91,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferences = remember { ModuleSettings.preferences(this) }
             CompositionLocalProvider(LocalModulePreferences provides preferences) {
-                val moduleTheme = rememberModuleThemeSettings()
-                val darkPage = if (moduleTheme.blackBackground) Color.Black else FLUIX_PAGE_DARK
                 MiuixTheme(
-                    controller = remember(moduleTheme.blackBackground) {
+                    controller = remember {
                         ThemeController(
                             colorSchemeMode = ColorSchemeMode.System,
                             lightColors = lightColorScheme(
@@ -141,8 +106,8 @@ class MainActivity : ComponentActivity() {
                             ),
                             darkColors = darkColorScheme(
                                 primary = Color(0xFF1564ED),
-                                background = darkPage,
-                                surface = darkPage,
+                                background = FLUIX_PAGE_DARK,
+                                surface = FLUIX_PAGE_DARK,
                                 onSurface = FLUIX_TEXT_DARK,
                                 onSurfaceVariantSummary = FLUIX_SUMMARY_DARK,
                                 surfaceContainer = FLUIX_GROUP_DARK,
@@ -158,7 +123,6 @@ class MainActivity : ComponentActivity() {
                             requestedPage = requestedPage,
                             pageRequest = pageRequest,
                             resumeRequest = resumeRequest,
-                            hiddenAppsMigrationPromptRequest = hiddenAppsMigrationPromptRequest,
                         )
                     }
                     if (RestartUiState.showLoading) RestartLoadingOverlay()
@@ -168,73 +132,29 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun openLauncherHiddenApps(context: android.content.Context, migrateLegacy: Boolean = false) {
-    val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
-        .addCategory(android.content.Intent.CATEGORY_HOME)
-        .setPackage("com.meizu.flyme.launcher")
-        .putExtra(ModuleSettings.LAUNCHER_OPEN_HIDDEN_APPS_EXTRA, true)
-        .putExtra(ModuleSettings.LAUNCHER_MIGRATE_HIDDEN_APPS_EXTRA, migrateLegacy)
-        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (runCatching { context.startActivity(intent); true }.getOrDefault(false).not()) {
-        android.widget.Toast.makeText(context, "无法打开系统桌面隐藏应用界面", android.widget.Toast.LENGTH_SHORT).show()
-    }
-}
-
 @Composable
 private fun SettingsScreen(
     requestedPage: String?,
     pageRequest: Int,
     resumeRequest: Int,
-    hiddenAppsMigrationPromptRequest: Int,
 ) {
-    val context = LocalContext.current
-    val preferences = LocalModulePreferences.current
-    val requestedCategory = if (requestedPage == "camera") "storage" else requestedPage
     var openCategoryId by remember {
         mutableStateOf(
-            requestedCategory?.takeIf { page ->
+            requestedPage?.takeIf { page ->
                 page == ABOUT_PAGE || page == LICENSES_PAGE
-                    || page == CAMERA_ADVANCED_PIPELINE_PAGE || page == FULLY_HIDDEN_APPS_PAGE
-                    || page == ROOT_ENV_APPS_PAGE
                     || CATEGORIES.any { it.id == page }
             },
         )
     }
     var importRefreshKey by remember { mutableIntStateOf(0) }
-    var showHiddenAppsMigrationDialog by remember { mutableStateOf(false) }
-    val migrateAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            openLauncherHiddenApps(context, migrateLegacy = true)
-        } else {
-            android.widget.Toast.makeText(context, "验证未通过，未执行迁移", android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
     LaunchedEffect(pageRequest) {
-        if (requestedCategory != null && CATEGORIES.any { it.id == requestedCategory }) {
-            openCategoryId = requestedCategory
-        }
-    }
-    LaunchedEffect(hiddenAppsMigrationPromptRequest) {
-        if (hiddenAppsMigrationPromptRequest > 0 && ModuleSettings.hasPendingLegacyHiddenAppsMigration(preferences)) {
-            showHiddenAppsMigrationDialog = true
-        }
-    }
-    val triggerOpenHiddenAppsFolder: () -> Unit = {
-        if (ModuleSettings.hasPendingLegacyHiddenAppsMigration(preferences)) {
-            showHiddenAppsMigrationDialog = true
-        } else if (!PrivacySpaceStore.isPrivacyModeOn(context)) {
-            PrivacySpaceStore.openPrivacySpaceSettings(context)
-        } else {
-            openLauncherHiddenApps(context, migrateLegacy = false)
+        if (requestedPage != null && CATEGORIES.any { it.id == requestedPage }) {
+            openCategoryId = requestedPage
         }
     }
     val onPageBack: () -> Unit = {
         openCategoryId = when (openCategoryId) {
             LICENSES_PAGE -> ABOUT_PAGE
-            CAMERA_ADVANCED_PIPELINE_PAGE -> "storage"
-            FULLY_HIDDEN_APPS_PAGE, ROOT_ENV_APPS_PAGE -> "hidden_apps"
             else -> null
         }
     }
@@ -246,7 +166,7 @@ private fun SettingsScreen(
             val depth: (String?) -> Int = { page ->
                 when (page) {
                     null -> 0
-                    LICENSES_PAGE, CAMERA_ADVANCED_PIPELINE_PAGE, FULLY_HIDDEN_APPS_PAGE, ROOT_ENV_APPS_PAGE -> 2
+                    LICENSES_PAGE -> 2
                     else -> 1
                 }
             }
@@ -270,72 +190,16 @@ private fun SettingsScreen(
             )
         } else if (pageId == LICENSES_PAGE) {
             OpenSourceScreen(onBack = { openCategoryId = ABOUT_PAGE })
-        } else if (pageId == CAMERA_ADVANCED_PIPELINE_PAGE) {
-            CategoryScreen(
-                category = Category(
-                    CAMERA_ADVANCED_PIPELINE_PAGE,
-                    "高级管线设置",
-                    R.drawable.ic_coloros_category_settings,
-                    SettingsHomeColors.redForeground,
-                    true,
-                ),
-                onBack = { openCategoryId = "storage" },
-                onOpenSubPage = { openCategoryId = it },
-            )
-        } else if (pageId == FULLY_HIDDEN_APPS_PAGE) {
-            HiddenAppsScreen(context, onBack = { openCategoryId = "hidden_apps" }, fullyHiddenApps = true)
-        } else if (pageId == ROOT_ENV_APPS_PAGE) {
-            HiddenAppsScreen(context, onBack = { openCategoryId = "hidden_apps" }, rootEnvApps = true)
         } else if (category == null) {
             HomeScreen(resumeRequest + importRefreshKey, onOpenCategory = { id ->
                 openCategoryId = id
             })
-        } else if (category.id == "hidden_notifications") {
-            HiddenNotificationsScreen(context, onBack = { openCategoryId = null })
-        } else if (category.id == DISABLED_APPS_ID) {
-            DisabledAppsScreen(context, onBack = { openCategoryId = null })
         } else {
             CategoryScreen(
                 category = category,
                 onBack = { openCategoryId = null },
-                onOpenSubPage = { openCategoryId = it },
-                onOpenHiddenAppsFolder = triggerOpenHiddenAppsFolder,
             )
         }
-    }
-
-    if (showHiddenAppsMigrationDialog) {
-        FluixConfirmDialog(
-            title = "隐藏应用",
-            text = PrivacySpaceStore.MIGRATION_DIALOG_MESSAGE,
-            confirmLabel = "确定",
-            dismissLabel = "暂不迁移",
-            dismissNeutral = true,
-            onConfirm = {
-                showHiddenAppsMigrationDialog = false
-                if (!PrivacySpaceStore.isPrivacyModeOn(context)) {
-                    PrivacySpaceStore.openPrivacySpaceSettings(context)
-                } else {
-                    val authIntent = PrivacySpaceStore.createConfirmAuthIntent(context)
-                    if (authIntent != null) {
-                        val launched = runCatching {
-                            migrateAuthLauncher.launch(authIntent)
-                            true
-                        }.getOrDefault(false)
-                        if (!launched) {
-                            android.widget.Toast.makeText(context, "无法启动隐私密码验证，未执行迁移", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        PrivacySpaceStore.openPrivacySpaceSettings(context)
-                    }
-                }
-            },
-            onDismiss = { showHiddenAppsMigrationDialog = false },
-            onDismissButton = {
-                showHiddenAppsMigrationDialog = false
-                openLauncherHiddenApps(context, migrateLegacy = false)
-            },
-        )
     }
 }
 
@@ -358,20 +222,17 @@ private fun HomeScreen(resumeRequest: Int, onOpenCategory: (String) -> Unit) {
                 .fluixOverscroll(listState, overscrollOffset)
                 .verticalScroll(listState),
         ) {
-            HomeModuleControls()
             HomeScopeStatus(resumeRequest)
-            CATEGORY_GROUPS.forEach { group ->
-                FluixCard {
-                    group.forEachIndexed { index, category ->
-                        if (index > 0) FluixItemDivider(startInset = FLUIX_CATEGORY_TEXT_START)
-                        FluixCategoryRow(
-                            icon = category.icon,
-                            iconForeground = category.iconForeground,
-                            colorosIcon = category.colorosIcon,
-                            title = category.title,
-                            onClick = { onOpenCategory(category.id) },
-                        )
-                    }
+            FluixCard {
+                CATEGORIES.forEachIndexed { index, category ->
+                    if (index > 0) FluixItemDivider(startInset = FLUIX_CATEGORY_TEXT_START)
+                    FluixCategoryRow(
+                        icon = category.icon,
+                        iconForeground = category.iconForeground,
+                        colorosIcon = true,
+                        title = category.title,
+                        onClick = { onOpenCategory(category.id) },
+                    )
                 }
             }
             FluixCard {
@@ -392,39 +253,7 @@ private fun HomeScreen(resumeRequest: Int, onOpenCategory: (String) -> Unit) {
 private fun CategoryScreen(
     category: Category,
     onBack: () -> Unit,
-    onOpenSubPage: (String) -> Unit = {},
-    onOpenHiddenAppsFolder: () -> Unit = {},
 ) {
-    var pickingFontApplications by remember { mutableStateOf(false) }
-    if (pickingFontApplications) {
-        BackHandler { pickingFontApplications = false }
-        HiddenAppsScreen(LocalContext.current, onBack = { pickingFontApplications = false }, fontApplications = true)
-        return
-    }
-    var pickingNavigationApplications by remember { mutableStateOf(false) }
-    var pickingGameApplications by remember { mutableStateOf(false) }
-    if (pickingGameApplications) {
-        BackHandler { pickingGameApplications = false }
-        HiddenAppsScreen(LocalContext.current, onBack = { pickingGameApplications = false }, landscapeGames = true)
-        return
-    }
-    if (pickingNavigationApplications) {
-        BackHandler { pickingNavigationApplications = false }
-        HiddenAppsScreen(LocalContext.current, onBack = { pickingNavigationApplications = false },
-            navigationApplications = true)
-        return
-    }
-    val preferences = LocalModulePreferences.current
-    var needsHiddenAppsMigration by remember(preferences) {
-        mutableStateOf(ModuleSettings.hasPendingLegacyHiddenAppsMigration(preferences))
-    }
-    DisposableEffect(preferences) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ ->
-            needsHiddenAppsMigration = ModuleSettings.hasPendingLegacyHiddenAppsMigration(prefs)
-        }
-        preferences.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
     val extraRowSupported = LauncherExtraRowDevice.isSupported(LocalContext.current)
     val listState = rememberScrollState()
     val overscrollOffset = remember { mutableFloatStateOf(0f) }
@@ -457,36 +286,13 @@ private fun CategoryScreen(
                 val filtered = group.items.filter {
                     it.key != ModuleSettings.LAUNCHER_EXTRA_ROW || extraRowSupported
                 }
-                if (category.id == "hidden_apps" && !needsHiddenAppsMigration && group.title == "隐藏应用") {
-                    group.copy(
-                        title = "隐私空间",
-                        items = filtered.map { item ->
-                            when {
-                                item is ActionItem && item.key == "open_launcher_hidden_apps" ->
-                                    item.copy(title = "查看隐私空间")
-                                item is SwitchItem && item.key == ModuleSettings.LAUNCHER_SPREAD_HIDDEN_APPS ->
-                                    item.copy(title = "桌面双指张开打开隐私空间")
-                                else -> item
-                            }
-                        },
-                    )
-                } else {
-                    group.copy(items = filtered)
-                }
+                group.copy(items = filtered)
             }.filter { it.items.isNotEmpty() }.forEach { group ->
-                FluixSmallTitle(text = if (category.id == "system_fonts") "修改字体需重启 Zygote 生效" else group.title)
+                FluixSmallTitle(text = group.title)
                 group.items.forEachIndexed { index, item ->
                     FluixCardRow(first = index == 0, last = index == group.items.lastIndex) {
                         if (index > 0) FluixItemDivider()
-                        SettingsItemRow(item, SettingsActions(
-                            onSelectNavigationApplications = { pickingNavigationApplications = true },
-                            onSelectFontApplications = { pickingFontApplications = true },
-                            onSelectGameApplications = { pickingGameApplications = true },
-                            onOpenCameraAdvancedPipeline = { onOpenSubPage(CAMERA_ADVANCED_PIPELINE_PAGE) },
-                            onOpenHiddenAppsFolder = onOpenHiddenAppsFolder,
-                            onSelectFullyHiddenApplications = { onOpenSubPage(FULLY_HIDDEN_APPS_PAGE) },
-                            onSelectRootEnvApplications = { onOpenSubPage(ROOT_ENV_APPS_PAGE) },
-                        ))
+                        SettingsItemRow(item)
                     }
                 }
             }

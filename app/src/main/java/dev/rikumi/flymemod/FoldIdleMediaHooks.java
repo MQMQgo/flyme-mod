@@ -68,7 +68,7 @@ final class FoldIdleMediaHooks {
         loader.loadClass(CONTROLLER + "$Factory").getMethod("create", panelClass);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(CONTROLLER + "$Factory", "create", chain -> {
             Object controller = chain.proceed();
             if (controller != null) rememberController(controller);

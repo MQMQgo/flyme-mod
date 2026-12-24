@@ -14,4 +14,5 @@
     <string name="settings_import">Import settings</string>
     <string name="settings_backup_success">Completed</string>
     <string name="settings_backup_failed">Operation failed: %1$s</string>
+    <string name="ui_loading">"Loading…"</string>
 </resources>

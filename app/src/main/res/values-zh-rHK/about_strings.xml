@@ -14,4 +14,5 @@
     <string name="settings_import">匯入設定</string>
     <string name="settings_backup_success">操作成功</string>
     <string name="settings_backup_failed">操作失敗：%1$s</string>
+    <string name="ui_loading">"載入中…"</string>
 </resources>

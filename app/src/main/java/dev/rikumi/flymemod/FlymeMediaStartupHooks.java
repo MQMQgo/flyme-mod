@@ -33,7 +33,7 @@ final class FlymeMediaStartupHooks {
     };
     FlymeMediaStartupHooks(XposedInit module) {
         this.module = module;
-        prefs = module.getRemotePreferences(CameraSettingsBridge.REMOTE_FILE);
+        prefs = module.getRemotePreferences(ModuleSettingsBridge.REMOTE_FILE);
         fixEnabled = prefs.getBoolean(ModuleSettings.FIX_MEDIA_STARTUP, false);
     }
     private boolean enabled() { return fixEnabled; }

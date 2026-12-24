@@ -53,7 +53,7 @@ final class TileDialogHooks {
         dot = loading.getDeclaredField("mDotPaint"); dot.setAccessible(true);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.flyme.qs.CustomTileDialog", "onCreate", chain -> {
             Object result = chain.proceed();
             Dialog dialog = (Dialog) chain.getThisObject();

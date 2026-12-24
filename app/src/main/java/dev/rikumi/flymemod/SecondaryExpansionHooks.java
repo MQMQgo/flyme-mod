@@ -126,7 +126,7 @@ final class SecondaryExpansionHooks {
         } catch (ReflectiveOperationException error) { return false; }
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(QS, "closeQs", chain -> {
             Object qs = chain.getThisObject();
             RateLimitedSmoother smoother = heightSmoothers.get(qs);

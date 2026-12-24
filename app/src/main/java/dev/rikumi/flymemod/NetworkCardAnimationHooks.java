@@ -40,7 +40,7 @@ final class NetworkCardAnimationHooks {
         controller.getMethod("fillGhostedViewState", stateClass);
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) {
         installer.hook(CONTROLLER, "fillGhostedViewState", chain -> {
             Object result = chain.proceed();
             View view = target(chain.getThisObject());

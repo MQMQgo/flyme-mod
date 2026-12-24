@@ -100,7 +100,7 @@ final class ShadeCloseTouchReleaseHooks {
                 .getMethod("getState");
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         installer.hook(WINDOW_CTRL, "apply", chain -> {
             Object ctrl = chain.getThisObject();

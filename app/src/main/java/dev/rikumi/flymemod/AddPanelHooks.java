@@ -22,7 +22,7 @@ final class AddPanelHooks {
         this.log = log;
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> panel = loader.loadClass(PANEL);
         Class<?> square = loader.loadClass(SQUARE);

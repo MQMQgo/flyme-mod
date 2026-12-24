@@ -17,48 +17,39 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal object SettingsBackup {
     private const val FORMAT = "dev.rikumi.flymemod.settings"
     private const val LIMIT = 4 * 1024 * 1024
-    private const val SYSTEM_LONG_PRESS_ENABLED = "system_long_press_timeout_enabled"
-    private const val SYSTEM_LONG_PRESS_VALUE = "system_long_press_timeout_ms"
-    private const val SYSTEM_ANIMATION_ENABLED = "system_animation_duration_scale_enabled"
-    private const val SYSTEM_ANIMATION_VALUE = "system_animation_duration_scale"
 
-    fun encode(context: Context): String {
-        val merged = LinkedHashMap<String, Any?>(ModuleSettings.preferences(context).all)
-        val (longPressEnabled, longPressValue) = SystemSetting.LONG_PRESS.read(context)
-        merged[SYSTEM_LONG_PRESS_ENABLED] = longPressEnabled
-        merged[SYSTEM_LONG_PRESS_VALUE] = longPressValue
-        val (animEnabled, animValue) = SystemSetting.ANIMATION.read(context)
-        merged[SYSTEM_ANIMATION_ENABLED] = animEnabled
-        merged[SYSTEM_ANIMATION_VALUE] = animValue
-        return encode(merged)
+    private val supportedTypes by lazy {
+        buildMap<String, Class<*>> {
+            fun include(item: SettingsItem) {
+                when (item) {
+                    is SwitchItem -> {
+                        put(item.key, Boolean::class.javaObjectType)
+                        item.slider?.let { put(it.key, Int::class.javaObjectType) }
+                        item.children.forEach(::include)
+                    }
+                    is SelectItem -> put(item.key, Int::class.javaObjectType)
+                    is CustomItem -> Unit
+                }
+            }
+            SETTINGS_GROUPS.values.flatten().forEach { it.items.forEach(::include) }
+            put(ModuleSettings.CONTROL_CENTER_STYLE, Int::class.javaObjectType)
+            put(ModuleSettings.CONTROL_CENTER_ACTIVE_COLOR, Int::class.javaObjectType)
+            put(ModuleSettings.WHITE_ACTIVE, Boolean::class.javaObjectType)
+        }
     }
 
-    fun encode(values: Map<String, *>): String {
+    fun encode(context: Context): String {
         val entries = JSONObject()
-        for ((key, value) in values.toSortedMap()) {
-            if (value == null) continue
-            val type = when (value) {
-                is Boolean -> "boolean"
-                is Int -> "int"
-                is Long -> "long"
-                is Float -> "float"
-                is String -> "string"
-                is Set<*> -> "strings"
-                else -> error("Unsupported setting: $key")
-            }
-            entries.put(
-                key,
-                JSONObject().put("type", type).put(
-                    "value",
-                    if (value is Set<*>) JSONArray(value.filterIsInstance<String>().sorted()) else value,
-                ),
-            )
+        for ((key, value) in ModuleSettings.preferences(context).all.toSortedMap()) {
+            val expected = supportedTypes[key] ?: continue
+            require(expected.isInstance(value)) { "Invalid setting type: $key" }
+            val type = if (value is Boolean) "boolean" else "int"
+            entries.put(key, JSONObject().put("type", type).put("value", value))
         }
         return JSONObject()
             .put("format", FORMAT)
@@ -84,7 +75,7 @@ internal object SettingsBackup {
         require(entries.length() <= 10000) { "Too many settings" }
         return buildMap {
             for (key in entries.keys()) {
-                require(key.isNotEmpty() && key.length <= 512) { "Invalid setting key" }
+                if (key !in supportedTypes) continue
                 val entry = entries.getJSONObject(key)
                 val value = entry.get("value")
                 put(
@@ -100,28 +91,6 @@ internal object SettingsBackup {
                             require(number in Int.MIN_VALUE..Int.MAX_VALUE)
                             number.toInt()
                         }
-                        "long" -> {
-                            require(value is Int || value is Long)
-                            (value as Number).toLong()
-                        }
-                        "float" -> {
-                            require(value is Number && value.toFloat().isFinite())
-                            value.toFloat()
-                        }
-                        "string" -> {
-                            require(value is String)
-                            value
-                        }
-                        "strings" -> {
-                            require(value is JSONArray)
-                            buildSet {
-                                for (i in 0 until value.length()) {
-                                    val item = value.get(i)
-                                    require(item is String)
-                                    add(item)
-                                }
-                            }
-                        }
                         else -> error("Unsupported setting type")
                     },
                 )
@@ -129,59 +98,24 @@ internal object SettingsBackup {
         }
     }
 
-    suspend fun restore(context: Context, values: Map<String, Any>) {
+    fun restore(context: Context, values: Map<String, Any>) {
         val prefs = ModuleSettings.preferences(context)
-        val expected = prefs.all.mapValues { (_, value) ->
-            when (value) {
-                is Set<*> -> Set::class.java
-                else -> value!!.javaClass
-            }
-        }
-        val systemKeys = setOf(
-            SYSTEM_LONG_PRESS_ENABLED, SYSTEM_LONG_PRESS_VALUE,
-            SYSTEM_ANIMATION_ENABLED, SYSTEM_ANIMATION_VALUE,
-        )
+        require(values.isNotEmpty()) { "备份中没有可用的设置" }
+        val editor = prefs.edit()
+        supportedTypes.keys.forEach { editor.remove(it) }
         for ((key, value) in values) {
-            if (key in systemKeys) continue
-            expected[key]?.let { type ->
-                require(type.isInstance(value)) { "Invalid setting type: $key" }
-            }
-        }
-        val fontValues = values.filterKeys { SystemFontStore.isFont(it) || it.endsWith("_source_path") }
-        val editor = prefs.edit().clear()
-        for ((key, value) in values - fontValues.keys - systemKeys) {
+            require(supportedTypes.getValue(key).isInstance(value)) { "Invalid setting type: $key" }
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
                 is Int -> editor.putInt(key, value)
-                is Long -> editor.putLong(key, value)
-                is Float -> editor.putFloat(key, value)
-                is String -> editor.putString(key, value)
-                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
             }
         }
         check(editor.commit()) { "Cannot restore settings" }
         // Run migrations/defaults on the restored preferences.
         ModuleSettings.preferences(context)
         context.contentResolver.notifyChange(ModuleSettings.URI, null)
-        HomeControlsTileSettings.sync(context)
-        val app = context.applicationContext as? CameraSettingsBridge
+        val app = context.applicationContext as? ModuleSettingsBridge
         app?.publishNow()
-        if (SYSTEM_LONG_PRESS_ENABLED in values) {
-            val enabled = values[SYSTEM_LONG_PRESS_ENABLED] == true
-            val value = (values[SYSTEM_LONG_PRESS_VALUE] as? Int) ?: SystemSetting.LONG_PRESS.recommended
-            SystemSetting.LONG_PRESS.apply(enabled, value)
-        }
-        if (SYSTEM_ANIMATION_ENABLED in values) {
-            val enabled = values[SYSTEM_ANIMATION_ENABLED] == true
-            val value = (values[SYSTEM_ANIMATION_VALUE] as? Int) ?: SystemSetting.ANIMATION.recommended
-            SystemSetting.ANIMATION.apply(enabled, value)
-        }
-        if (fontValues.isNotEmpty() || app != null) {
-            val services = app?.xposedServices().orEmpty()
-            SystemFontStore.enqueue {
-                SystemFontStore.restoreBackup(context, fontValues, services)
-            }.await()
-        }
     }
 }
 

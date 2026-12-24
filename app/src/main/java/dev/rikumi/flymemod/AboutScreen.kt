@@ -48,7 +48,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val ABOUT_PAGE = "about"
 internal const val LICENSES_PAGE = "open_source"
-private const val PROJECT_URL = "https://github.com/rikumi/flyme-mod"
+private const val PROJECT_URL = "https://github.com/MQMQgo/flyme-mod"
+private const val SOURCE_URL = "$PROJECT_URL/tree/personal"
 private const val DEVELOPER_URL = "https://github.com/rikumi"
 
 private fun openAboutLink(context: Context, url: String) {
@@ -160,7 +161,7 @@ internal fun AboutScreen(
             }
             Box(Modifier.height(12.dp))
             FluixCard {
-                AboutLinkRow(stringResource(R.string.about_source), PROJECT_URL, PROJECT_URL)
+                AboutLinkRow(stringResource(R.string.about_source), SOURCE_URL, SOURCE_URL)
                 FluixItemDivider()
                 AboutLinkRow(
                     stringResource(R.string.about_feedback),
@@ -207,23 +208,16 @@ private fun AboutLinkRow(title: String, summary: String, url: String) {
 private class OpenSourceComponent(val name: String, val url: String, vararg val licenseAssets: String)
 
 private val OPEN_SOURCE_COMPONENTS = listOf(
+    OpenSourceComponent("Flyme Mod · Rikumi Yu", "https://github.com/rikumi/flyme-mod", "licenses/flyme-mod-MIT"),
     OpenSourceComponent("Miuix", "https://github.com/compose-miuix-ui/miuix", "licenses/Apache-2.0"),
     OpenSourceComponent("COUI Icons", "https://github.com/suqi8/coui", "licenses/coui-LICENSE"),
     OpenSourceComponent("AndroidX / Jetpack Compose", "https://android.googlesource.com/platform/frameworks/support/", "licenses/androidx-NOTICE", "licenses/Apache-2.0"),
     OpenSourceComponent("Kotlin / kotlinx / Compose Multiplatform", "https://github.com/JetBrains/kotlin", "licenses/kotlin-NOTICE", "licenses/Apache-2.0"),
     OpenSourceComponent("libxposed", "https://github.com/libxposed/service", "licenses/libxposed-NOTICE", "licenses/Apache-2.0"),
-    OpenSourceComponent("LLVM libc++ / libc++abi", "https://github.com/llvm/llvm-project", "licenses/native-NOTICE", "licenses/llvm-libc++-NOTICE", "licenses/llvm-libc++abi-NOTICE"),
-    OpenSourceComponent("Noto 3D", "https://github.com/googlefonts/noto-emoji", "licenses/noto-3d-OFL.txt"),
-    OpenSourceComponent("Twemoji", "https://github.com/twitter/twemoji", "licenses/twemoji-NOTICE", "licenses/twemoji-LICENSE-GRAPHICS"),
-    OpenSourceComponent("ColorBlendr — Tuned OLED Black", "https://github.com/Mahmud0808/ColorBlendr-Themes", "monet/ColorBlendr-LICENSE"),
     OpenSourceComponent("Inter", "https://github.com/rsms/inter", "clock_fonts/inter-OFL.txt"),
     OpenSourceComponent("Lato", "https://github.com/latofonts/lato-source", "clock_fonts/lato-OFL.txt"),
     OpenSourceComponent("Manrope", "https://github.com/googlefonts/manrope", "clock_fonts/manrope-OFL.txt"),
     OpenSourceComponent("Rubik", "https://github.com/googlefonts/rubik", "clock_fonts/rubik-OFL.txt"),
-    OpenSourceComponent("Cascadia Code", "https://github.com/microsoft/cascadia-code", "system_fonts/cascadia-OFL.txt"),
-    OpenSourceComponent("Fira Code", "https://github.com/tonsky/FiraCode", "system_fonts/fira-OFL.txt"),
-    OpenSourceComponent("JetBrains Mono", "https://github.com/JetBrains/JetBrainsMono", "system_fonts/jetbrains-OFL.txt"),
-    OpenSourceComponent("Maple Mono", "https://github.com/subframe7536/maple-font", "system_fonts/maple-OFL.txt"),
 )
 
 @Composable

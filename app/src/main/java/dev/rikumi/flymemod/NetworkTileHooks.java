@@ -57,7 +57,7 @@ final class NetworkTileHooks {
         return mobileType.getMethod(name, types).invoke(mobile, args);
     }
     private Object call(String name) throws ReflectiveOperationException { return call(name, new Class<?>[0]); }
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.android.systemui.SystemUIApplication", "onCreate", chain -> {
             Object result = chain.proceed();
             Context context = (Context) chain.getThisObject();

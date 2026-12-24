@@ -62,7 +62,7 @@ final class NotificationForegroundHooks {
         }
         return null;
     }
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("android.widget.TextView","onDraw",chain -> {
             TextView text=(TextView)chain.getThisObject();
             ColorStateList target=foreground(text);

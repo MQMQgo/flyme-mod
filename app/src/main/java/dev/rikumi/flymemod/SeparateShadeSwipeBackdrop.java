@@ -64,7 +64,7 @@ final class SeparateShadeSwipeBackdrop {
         binderApply = blurBinder.getMethod("applyBlurState", loader.loadClass("com.flyme.systemui.controlcenter.domain.interactor.ControlCenterBlurInteractor$BlurState"));
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(WALLPAPER, "setWallpapeMirrorViewHeight", chain -> {
             if (ownsWallpaper(chain.getThisObject()) && !session.ending)
                 return chain.proceed(new Object[]{session.blur.root.getHeight()});

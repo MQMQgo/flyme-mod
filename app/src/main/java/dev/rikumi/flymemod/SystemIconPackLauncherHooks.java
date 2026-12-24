@@ -24,7 +24,7 @@ final class SystemIconPackLauncherHooks {
     private ContentObserver observer;
     private SharedPreferences.OnSharedPreferenceChangeListener changes;
     SystemIconPackLauncherHooks(SharedPreferences settings,BiConsumer<String,Throwable> log) { this.settings=settings; this.log=log; }
-    void install(ClassLoader loader,SignalHooks.Installer installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
+    void install(ClassLoader loader,HookInstaller installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
         Class<?> utilities=loader.loadClass("com.android.launcher3.Utilities");
         Class<?> itemInfo=loader.loadClass("com.android.launcher3.model.data.ItemInfo");
         Method fullDrawable=utilities.getDeclaredMethod("getFullDrawable",Context.class,itemInfo,

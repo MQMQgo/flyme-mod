@@ -2,11 +2,10 @@ package dev.rikumi.flymemod;
 
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
-import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /** No provider work or snapshot application while holding the scheduling lock. */
-final class AsyncSettingsSnapshot<T extends AutoCloseable> {
+final class AsyncSettingsSnapshot<T> {
     interface RetryScheduler {
         void schedule(Runnable task, long delayMs);
     }
@@ -15,106 +14,86 @@ final class AsyncSettingsSnapshot<T extends AutoCloseable> {
     private final Supplier<T> read;
     private final Consumer<T> apply;
     private final Consumer<Throwable> error;
-    private final LongSupplier clock;
     private final RetryScheduler retryScheduler;
-    private boolean pending;
-    private boolean retryScheduled;
-    private volatile boolean loaded;
-    private long generation, retryAt;
+    private boolean pending, retryScheduled, loaded;
+    private long generation;
     private int consecutiveFailures;
 
     AsyncSettingsSnapshot(Executor worker, Executor owner, Supplier<T> read, Consumer<T> apply,
-                          Consumer<Throwable> error, LongSupplier clock) {
-        this(worker, owner, read, apply, error, clock, null);
-    }
-
-    AsyncSettingsSnapshot(Executor worker, Executor owner, Supplier<T> read, Consumer<T> apply,
-                          Consumer<Throwable> error, LongSupplier clock, RetryScheduler retryScheduler) {
-        this.worker = worker; this.owner = owner; this.read = read; this.apply = apply;
-        this.error = error; this.clock = clock; this.retryScheduler = retryScheduler;
+                          Consumer<Throwable> error, RetryScheduler retryScheduler) {
+        this.worker = worker;
+        this.owner = owner;
+        this.read = read;
+        this.apply = apply;
+        this.error = error;
+        this.retryScheduler = retryScheduler;
     }
 
     void invalidate() {
         synchronized (this) {
             generation++;
             loaded = false;
-            retryAt = 0;
+            retryScheduled = false;
             consecutiveFailures = 0;
         }
         request();
     }
 
     void request() {
-        if (loaded) return;
         long ticket;
-        long delayMs = 0;
-        boolean needSchedule = false;
         synchronized (this) {
-            if (pending || loaded) return;
-            long now = clock.getAsLong();
-            if (now < retryAt) {
-                if (retryScheduler != null && !retryScheduled) {
-                    retryScheduled = true;
-                    delayMs = Math.max(50L, retryAt - now);
-                    needSchedule = true;
-                }
-                ticket = -1;
-            } else {
-                pending = true;
-                ticket = generation;
-            }
+            if (pending || loaded || retryScheduled) return;
+            pending = true;
+            ticket = generation;
         }
-        if (needSchedule) {
-            retryScheduler.schedule(this::runScheduledRetry, delayMs);
-            return;
-        }
-        if (ticket < 0) return;
         worker.execute(() -> {
-            T snapshot = null;
-            Throwable failure = null;
-            try { snapshot = read.get(); }
-            catch (RuntimeException e) { failure = e; }
-            T result = snapshot;
-            Throwable problem = failure;
-            owner.execute(() -> complete(ticket, result, problem));
+            T snapshot;
+            try {
+                snapshot = read.get();
+            } catch (RuntimeException failure) {
+                owner.execute(() -> complete(ticket, null, failure));
+                return;
+            }
+            owner.execute(() -> complete(ticket, snapshot, null));
         });
     }
 
-    private void runScheduledRetry() {
-        synchronized (this) { retryScheduled = false; }
+    private void retry(long ticket) {
+        synchronized (this) {
+            // A preference change starts a fresh read and supersedes any delayed retry.
+            if (ticket != generation) return;
+            retryScheduled = false;
+        }
         request();
     }
 
-    private void complete(long ticket, T snapshot, Throwable failure) {
+    private void complete(long ticket, T snapshot, RuntimeException failure) {
         boolean stale;
         synchronized (this) { stale = ticket != generation; }
-        boolean success = false;
-        try {
-            if (!stale && snapshot != null) { apply.accept(snapshot); success = true; }
-            if (!stale && failure != null) error.accept(failure);
-        } finally {
-            if (snapshot != null) try { snapshot.close(); } catch (Exception ignored) {}
-            long nextRetryDelay = 0;
-            boolean scheduleRetry = false;
-            synchronized (this) {
-                pending = false;
-                loaded = success && ticket == generation;
-                if (loaded) {
-                    consecutiveFailures = 0;
-                    retryAt = 0;
-                } else if (ticket == generation) {
-                    consecutiveFailures++;
-                    nextRetryDelay = consecutiveFailures <= 2 ? 500L : (consecutiveFailures <= 5 ? 1000L : 2000L);
-                    retryAt = clock.getAsLong() + nextRetryDelay;
-                    if (retryScheduler != null && !retryScheduled) {
-                        retryScheduled = true;
-                        scheduleRetry = true;
-                    }
-                }
-                stale = ticket != generation;
+        if (!stale && snapshot != null) {
+            try {
+                apply.accept(snapshot);
+            } catch (RuntimeException e) {
+                failure = e;
             }
-            if (stale) request();
-            else if (scheduleRetry) retryScheduler.schedule(this::runScheduledRetry, nextRetryDelay);
+        }
+        int failures = 0;
+        synchronized (this) {
+            pending = false;
+            stale = ticket != generation;
+            if (!stale) {
+                loaded = snapshot != null && failure == null;
+                retryScheduled = !loaded;
+                if (loaded) consecutiveFailures = 0;
+                else failures = ++consecutiveFailures;
+            }
+        }
+        if (stale) {
+            request();
+        } else if (failures > 0) {
+            long delay = failures <= 2 ? 500L : (failures <= 5 ? 1000L : 2000L);
+            retryScheduler.schedule(() -> retry(ticket), delay);
+            if (failure != null) error.accept(failure);
         }
     }
 }

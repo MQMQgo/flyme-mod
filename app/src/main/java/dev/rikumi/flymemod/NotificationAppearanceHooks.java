@@ -138,7 +138,7 @@ final class NotificationAppearanceHooks {
         if (night(view) && floating(view)) return blur ? DARK_BLUR_COLOR : DARK_SOLID_COLOR;
         return color(view, blur);
     }
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) {
         installer.hook("com.android.systemui.statusbar.notification.row.ExpandableOutlineView", "getRoundedRectPath", chain -> {
             View view=(View)chain.getThisObject();
             if (!rowClass.isInstance(view)) return chain.proceed();

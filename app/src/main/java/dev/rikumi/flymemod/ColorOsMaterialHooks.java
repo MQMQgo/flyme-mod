@@ -74,7 +74,7 @@ final class ColorOsMaterialHooks {
         dismissCutoutPath = cutout;
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         if (Build.VERSION.SDK_INT < 33) return;
         ShadeMotionBudget.addSettledListener(this::refresh);
         mediaSwipeCorners.install(installer);

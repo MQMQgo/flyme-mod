@@ -15,7 +15,7 @@ final class ConnectivitySubtitleHooks {
 
     private ConnectivitySubtitleHooks() {}
 
-    static void install(ClassLoader loader, SignalHooks.Installer installer,
+    static void install(ClassLoader loader, HookInstaller installer,
                         Consumer<Method> deoptimize) throws ReflectiveOperationException {
         Class<?> stateClass = loader.loadClass("com.android.systemui.plugins.qs.QSTile$State");
         Class<?> booleanStateClass = loader.loadClass("com.android.systemui.plugins.qs.QSTile$BooleanState");

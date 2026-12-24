@@ -60,7 +60,7 @@ final class BlurRevealTimingHooks {
         }
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         String[] names = {"com.android.systemui.shade.NotificationPanelViewController",
                 "com.flyme.systemui.controlcenter.phone.CenterController"};
         for (int i = 0; i < names.length; i++) {

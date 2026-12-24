@@ -43,7 +43,7 @@ final class StatusBarOverlayServiceHooks {
     private String published;
     private boolean windowHooksInstalled;
     private ClassLoader savedLoader;
-    private SignalHooks.Installer savedInstaller;
+    private HookInstaller savedInstaller;
     private Consumer<Method> savedDeoptimize;
     // Retain the listener for the lifetime of system_server.
     private final SharedPreferences.OnSharedPreferenceChangeListener changes;
@@ -54,8 +54,7 @@ final class StatusBarOverlayServiceHooks {
         this.preferences = preferences; this.log = log;
         this.enabled = trackingEnabled();
         this.changes = (prefs, key) -> {
-            if (key == null || ModuleSettings.STATUS_BAR_LYRIC_AVOID.equals(key)
-                    || ModuleSettings.TICKER_LYRIC_AVOID.equals(key)) {
+            if (key == null || ModuleSettings.STATUS_BAR_LYRIC_AVOID.equals(key)) {
                 enabled = trackingEnabled();
                 if (enabled && !windowHooksInstalled) {
                     try { installWindowHooks(); }
@@ -69,11 +68,10 @@ final class StatusBarOverlayServiceHooks {
     }
 
     private boolean trackingEnabled() {
-        return preferences.getBoolean(ModuleSettings.STATUS_BAR_LYRIC_AVOID, false)
-                || preferences.getBoolean(ModuleSettings.TICKER_LYRIC_AVOID, false);
+        return preferences.getBoolean(ModuleSettings.STATUS_BAR_LYRIC_AVOID, false);
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         this.savedLoader = loader;
         this.savedInstaller = installer;
@@ -93,7 +91,7 @@ final class StatusBarOverlayServiceHooks {
         if (windowHooksInstalled || savedLoader == null) return;
         windowHooksInstalled = true;
         ClassLoader loader = savedLoader;
-        SignalHooks.Installer installer = savedInstaller;
+        HookInstaller installer = savedInstaller;
         Consumer<Method> deoptimize = savedDeoptimize;
         Class<?> win = loader.loadClass("com.android.server.wm.WindowState");
         attrs = field(win, "mAttrs"); uid = field(win, "mOwnerUid");

@@ -37,7 +37,7 @@ final class LauncherIconPackPreviewHooks {
                 loader.loadClass("com.meizu.flyme.launcher.iconpack.AppIconPackItem$IconDealInterface"));
     }
 
-    void install(SignalHooks.Installer installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
         installer.hook(OWNER,"inflateIconPackItemView",chain -> {
             Object result=chain.proceed();Object item=chain.getArg(2);
             if("SYSTEM_ICONS".equals(packageName.get(item)))return result;

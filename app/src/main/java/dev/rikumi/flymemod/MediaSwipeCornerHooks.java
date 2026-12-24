@@ -30,7 +30,7 @@ final class MediaSwipeCornerHooks {
         this.settings = settings; this.radius = radius;
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         for (String name : new String[]{"updateClipToOutline", "setContentTranslation", "onMediaScrollingChanged",
                 "setCarouselBounds", "onSettingsButtonUpdated"}) {
             for (Method method : handler.getDeclaredMethods()) {

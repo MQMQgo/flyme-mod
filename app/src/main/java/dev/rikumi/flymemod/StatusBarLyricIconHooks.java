@@ -24,7 +24,7 @@ final class StatusBarLyricIconHooks {
     StatusBarLyricIconHooks(Consumer<Context> settings, BooleanSupplier enabled) {
         this.settings = settings; this.enabled = enabled;
     }
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> ticker = loader.loadClass("com.flyme.systemui.statusbar.ticker.AdvertTickerView");
         Field icon = ticker.getField("mIconSwitcher");

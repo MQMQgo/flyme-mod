@@ -47,7 +47,7 @@ final class LauncherPreviewContourHooks {
 
     }
 
-    void install(SignalHooks.Installer installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
         String bubble="com.meizu.flyme.launcher.bubbletextview.FlymeAppBubbleTextView";
         Class<?> panel=loader.loadClass("com.meizu.flyme.launcher.view.MzLauncherIconPanelLayout");
         installer.hook(panel.getName(),"getAppIcon",chain -> {

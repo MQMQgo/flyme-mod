@@ -75,7 +75,7 @@ final class TileCornerHooks {
 
     boolean isEnabled() { return enabled.getAsBoolean(); }
 
-    void installSmoothCustomCards(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void installSmoothCustomCards(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         Class<?> tileApi = loader.loadClass("com.android.systemui.plugins.qs.QSTile");
         installer.hook(customClass.getName(), "init", chain -> {
             Object result = chain.proceed();

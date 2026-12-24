@@ -112,7 +112,7 @@ final class SeparateShadeSwipeHooks {
         }
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         backdrop.install(installer);
         backdrop.deoptimizeCallers(loader, deoptimize);
 

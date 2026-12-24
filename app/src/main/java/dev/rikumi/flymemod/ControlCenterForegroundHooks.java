@@ -64,7 +64,7 @@ final class ControlCenterForegroundHooks {
         filterMode = PorterDuffColorFilter.class.getMethod("getMode");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         ShadeMotionBudget.addSettledListener(this::refresh);
         installer.hook("android.widget.TextView", "onDraw", chain -> {
             TextView view = (TextView) chain.getThisObject();

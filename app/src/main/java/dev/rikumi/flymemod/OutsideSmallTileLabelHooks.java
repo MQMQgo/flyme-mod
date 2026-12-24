@@ -226,7 +226,7 @@ final class OutsideSmallTileLabelHooks {
         }
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         // 1. Expanded control center grid: UnifiedTileLayout
         installer.hook(GRID, "onMeasure", chain -> {
             ViewGroup layout = (ViewGroup) chain.getThisObject();

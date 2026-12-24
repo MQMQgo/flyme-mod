@@ -24,7 +24,7 @@ final class LauncherDeadlockFixHooks {
         this.log = log;
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> taskClass = loader.loadClass(TASK);
         Class<?> controllerClass = loader.loadClass("com.android.launcher3.model.ModelTaskController");

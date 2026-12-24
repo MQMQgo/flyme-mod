@@ -17,7 +17,7 @@ final class SystemIconPackHooks {
         SystemIconPackClient.configure(settings);
     }
     private boolean active() { return settings.getBoolean(ModuleSettings.SYSTEM_ICON_PACK, false) && !SystemIconPackClient.isNative(); }
-    void install(ClassLoader loader,SignalHooks.Installer installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
+    void install(ClassLoader loader,HookInstaller installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
         Class<?> pm=loader.loadClass("android.app.ApplicationPackageManager");
         Field context=pm.getDeclaredField("mContext"); context.setAccessible(true);
         Field userIcon=PackageItemInfo.class.getDeclaredField("showUserIcon"); userIcon.setAccessible(true);
@@ -69,7 +69,7 @@ final class SystemIconPackHooks {
                     || method.getName().equals("getActivityIcon") || method.getName().equals("getIcon")
                     || method.getName().equals("getBadgedIcon")) deoptimize.accept(method);
     }
-    void installSystemUi(ClassLoader loader,SignalHooks.Installer installer)throws ReflectiveOperationException {
+    void installSystemUi(ClassLoader loader,HookInstaller installer)throws ReflectiveOperationException {
         Class<?> controller=loader.loadClass("com.flyme.systemui.qs.media.QsMediaController");
         Method refresh=controller.getDeclaredMethod("refreshUI",String.class);
         Set<Object> attached=Collections.newSetFromMap(new WeakHashMap<>());
@@ -86,7 +86,7 @@ final class SystemIconPackHooks {
             }
         });
     }
-    void installSettings(ClassLoader loader,SignalHooks.Installer installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
+    void installSettings(ClassLoader loader,HookInstaller installer,Consumer<Method> deoptimize)throws ReflectiveOperationException {
         Class<?> entry=loader.loadClass("com.android.settingslib.applications.ApplicationsState$AppEntry");
         Field info=entry.getField("info");
         Method badge=loader.loadClass("com.android.settingslib.Utils").getMethod("getBadgedIcon",Context.class,Drawable.class,UserHandle.class);

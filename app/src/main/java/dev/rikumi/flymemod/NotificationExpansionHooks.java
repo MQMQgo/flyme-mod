@@ -69,7 +69,7 @@ final class NotificationExpansionHooks {
         monitorGet = monitor.getMethod("getInstance"); monitorEnd = monitor.getMethod("end", int.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         String qs = "com.android.systemui.shade.QuickSettingsControllerImpl";
 
         installer.hook(qs, "onIntercept", chain -> {

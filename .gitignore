@@ -10,6 +10,9 @@ reference-apks/**/*.jar
 /signing.properties
 /signing/*.keystore
 /signing/*.jks
+*.p12
+*.pfx
+/signing/*.properties
 
 reference-apks/theme-meizu22/*/*-resources.txt
 reference-apks/theme-meizu22/inventory.json
@@ -40,4 +43,5 @@ __pycache__/
 !/docs/releases/*.md
 /scripts/*
 !/scripts/verify-apk-signature.py
+!/scripts/test-jvm.sh
 !/README.md

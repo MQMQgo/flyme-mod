@@ -69,7 +69,7 @@ final class LauncherIconLabelGapHooks {
         helperFolderNameField = folderIconHelperClass == null ? null : optionalField(folderIconHelperClass, "mFolderName");
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         installer.hook(TextView.class.getName(), "setCompoundDrawablePadding", chain -> {
             if (Boolean.TRUE.equals(updating.get())) return chain.proceed();
             Object self = chain.getThisObject();

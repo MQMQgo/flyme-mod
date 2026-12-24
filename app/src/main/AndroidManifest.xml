@@ -2,10 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <permission android:name="dev.rikumi.flymemod.permission.CONTROL_GOOGLE_SERVICE"
         android:protectionLevel="signature" />
@@ -22,51 +18,14 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="com.android.systemui" />
-        <package android:name="com.flyme.systemuieditor" />
-        <package android:name="com.flyme.systemuiex" />
         <package android:name="com.android.settings" />
-        <package android:name="com.meizu.mstore" />
-        <package android:name="com.meizu.flyme.weather" />
-        <package android:name="com.android.packageinstaller" />
+        <package android:name="com.android.systemui" />
+        <package android:name="com.meizu.assistant" />
         <package android:name="com.meizu.flyme.launcher" />
-        <package android:name="com.meizu.media.camera" />
-        <package android:name="com.meizu.media.gallery" />
-        <package android:name="com.meizu.flyme.sdkstage" />
-
-        <package android:name="com.android.alarmclock" />
-        <package android:name="com.android.calendar" />
-        <package android:name="com.android.dialer" />
-        <package android:name="com.android.email" />
-        <package android:name="com.android.incallui" />
-        <package android:name="com.android.intentresolver" />
-        <package android:name="com.android.mms" />
-        <package android:name="com.android.permissioncontroller" />
-        <package android:name="com.android.phone" />
-        <package android:name="com.android.soundrecorder" />
-        <package android:name="com.flyme.meizu.store" />
-        <package android:name="com.flyme.sceneengine" />
-        <package android:name="com.meizu.account" />
-        <package android:name="com.meizu.battery" />
-        <package android:name="com.meizu.callsetting" />
-        <package android:name="com.meizu.connectivitysettings" />
-        <package android:name="com.meizu.customizecenter" />
-        <package android:name="com.meizu.filemanager" />
-        <package android:name="com.meizu.flyme.calculator" />
-        <package android:name="com.meizu.flyme.find" />
-        <package android:name="com.meizu.flyme.toolbox" />
-        <package android:name="com.meizu.mznfcpay" />
-        <package android:name="com.meizu.net.pedometer" />
-        <package android:name="com.meizu.notepaper" />
-        <package android:name="com.meizu.picker" />
-        <package android:name="com.meizu.safe" />
-        <package android:name="com.meizu.voiceassistant" />
-        <package android:name="com.meizu.wear" />
-
     </queries>
 
     <application
-        android:name=".CameraSettingsBridge"
+        android:name=".ModuleSettingsBridge"
         android:directBootAware="true"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -83,18 +42,6 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
-        <service android:name=".HiddenNotificationsService" android:label="@string/ui_category_hidden_notifications"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
-        </service>
-        <receiver android:name=".SystemFontBootReceiver" android:exported="false" android:directBootAware="true">
-            <intent-filter>
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
-
 
         <service
             android:name=".GoogleServiceTileService"
@@ -207,13 +154,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <receiver android:name=".MonetBlackBootReceiver" android:exported="false" android:directBootAware="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
     </application>
 
 </manifest>

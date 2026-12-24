@@ -31,7 +31,7 @@ final class LauncherPullDownOffsetHooks {
 
     private LauncherPullDownOffsetHooks() {}
 
-    static void installLauncher(ClassLoader loader, SignalHooks.Installer installer,
+    static void installLauncher(ClassLoader loader, HookInstaller installer,
                                 Consumer<Method> deoptimize, BiConsumer<String, Throwable> log)
             throws ReflectiveOperationException {
         Class<?> ctrlClass = loader.loadClass(LAUNCHER_CTRL);
@@ -81,7 +81,7 @@ final class LauncherPullDownOffsetHooks {
         }, MotionEvent.class);
     }
 
-    static void installSystemUi(ClassLoader loader, SignalHooks.Installer installer,
+    static void installSystemUi(ClassLoader loader, HookInstaller installer,
                                 Consumer<Method> deoptimize, BiConsumer<String, Throwable> log)
             throws ReflectiveOperationException {
         SystemUiSide side = new SystemUiSide(loader, log);
@@ -143,7 +143,7 @@ final class LauncherPullDownOffsetHooks {
             centerSetHeight = method(center, "setExpandedHeightInternal", float.class);
         }
 
-        void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+        void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
                 throws ReflectiveOperationException {
             try {
                 loader.loadClass(PROXY_BINDER);

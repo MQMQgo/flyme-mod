@@ -47,9 +47,9 @@ final class HeadsUpWidthHooks {
             throw new NoSuchMethodException(LANDSCAPE + " no longer inherits LinearLayout");
     }
 
-    void install(SignalHooks.Installer installer) throws ReflectiveOperationException { install(installer, null); }
+    void install(HookInstaller installer) throws ReflectiveOperationException { install(installer, null); }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
 
         Method mediaMeasure = media.getMethod("onMeasure", int.class, int.class);
         installer.hook(mediaMeasure.getDeclaringClass().getName(), "onMeasure", chain -> {

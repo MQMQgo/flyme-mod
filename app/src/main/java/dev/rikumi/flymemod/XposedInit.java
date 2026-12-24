@@ -19,7 +19,6 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Canvas;
-import android.graphics.Outline;
 import android.content.res.ColorStateList;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -31,7 +30,6 @@ import android.graphics.drawable.LayerDrawable;
 import android.util.Log;
 import android.provider.Settings;
 import android.view.View;
-import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Button;
@@ -64,7 +62,6 @@ public final class XposedInit extends XposedModule {
     private volatile boolean settingsLoaded;
     private boolean scaleEnabled;
     private boolean lightEnabled;
-    private Context backgroundThemeContext;
     private boolean tileBackgroundColorEnabled;
     private boolean notificationBackgroundColorEnabled;
     private int notificationBackgroundSaturation = ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT;
@@ -87,11 +84,6 @@ public final class XposedInit extends XposedModule {
     private final Set<View> controlCenterDialogRoots = Collections.newSetFromMap(new WeakHashMap<>());
     private final ThreadLocal<Object> blurDimOwner = new ThreadLocal<>();
     private boolean surfaceDarkBackground;
-    private StatusBarIconHooks activeStatusBarIconHooks;
-    private int statusBarIconStyle;
-    private boolean wifiActivityEnabled, wifiVersionEnabled;
-    private int networkIconOrder;
-    private NetworkIconOrderHooks activeNetworkIconOrderHooks;
     private RowRevealHooks activeRowRevealHooks;
     private SecondaryExpansionHooks activeSecondaryExpansionHooks;
     private SeparateShadeSwipeHooks activeSeparateShadeSwipeHooks;
@@ -126,19 +118,10 @@ public final class XposedInit extends XposedModule {
     private PseudoTrueToneHooks activePseudoTrueToneHooks;
     private boolean monochromeNotificationActionsEnabled;
     private volatile boolean disableGoogleNotificationSuggestionsEnabled;
-    private volatile boolean limitAodMovementEnabled;
-    private volatile int limitAodMovementRangeDp = ModuleSettings.LIMIT_AOD_MOVEMENT_RANGE_DEFAULT;
-    private volatile boolean lockDateSinkEnabled;
-    private volatile int lockDateSinkDp = ModuleSettings.LOCK_DATE_SINK_DEFAULT;
-    private volatile boolean lockDateTextSizeEnabled;
-    private volatile int lockDateTextSizeSp = ModuleSettings.LOCK_DATE_TEXT_SIZE_DEFAULT;
-    private volatile boolean lockDateWeatherEnabled;
-    private LockscreenDateHooks activeLockscreenDateHooks;
-    private int lockClockFont, aodClockFont, statusBarClockFont, controlCenterClockFont;
+    private int statusBarClockFont, controlCenterClockFont;
     private int statusBarClockWeight, controlCenterClockWeight;
-    private boolean lockClockMonospace, aodClockMonospace, statusBarClockMonospace, controlCenterClockMonospace;
-    private int clockFontWeight, lockClockSpacing, aodClockSpacing, statusBarClockSpacing;
-    private boolean lockClockSpacingEnabled, aodClockSpacingEnabled;
+    private boolean statusBarClockMonospace, controlCenterClockMonospace;
+    private int statusBarClockSpacing;
     private boolean statusBarClockSpacingEnabled;
     private boolean controlCenterSingleLineEnabled;
     private int controlCenterSingleLineSize = ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_DEFAULT;
@@ -164,14 +147,10 @@ public final class XposedInit extends XposedModule {
     private boolean combinedFilterSettingsEnabled;
     private boolean combinedNotificationWidthEnabled;
     private CombinedNotificationWidthHooks activeCombinedNotificationWidthHooks;
-    private boolean homeIconMinimumSizeEnabled;
-    private int homeIconMinimumSizeScale = ModuleSettings.HOME_ICON_MINIMUM_SIZE_SCALE_DEFAULT;
     private CombinedSettingsButtonHooks activeCombinedSettingsButtonHooks;
     private boolean restoreCollapsedCardHeightEnabled;
     private boolean combinedCollapsedTileRowEnabled;
     private CollapsedTileRowHooks activeCollapsedTileRowHooks;
-    private boolean mergeDualSignalEnabled;
-    private boolean separateNetworkTypeEnabled;
     private final Map<Object, Map<String, Boolean>> requestedStatusIconVisibility =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<String, String> STATUS_ICON_SETTINGS = createStatusIconSettings();
@@ -206,56 +185,33 @@ public final class XposedInit extends XposedModule {
     private Object wallpaperStartupMonitor;
     private boolean wallpaperStartupApplied;
     private boolean wallpaperStartupRetryPending;
-    private volatile Set<String> hiddenLauncherPackages = Collections.emptySet();
-    private volatile Set<ComponentName> fullyHiddenLauncherComponents = Collections.emptySet();
     private volatile Set<String> privacySpacePackages = Collections.emptySet();
     private volatile boolean privacySpaceRunning;
     private Set<String> appliedLauncherHiddenPackages = Collections.emptySet();
-    private Set<ComponentName> appliedFullyHiddenComponents = Collections.emptySet();
-    private volatile boolean stackedRecentsEnabled;
-    private volatile boolean recentsScrollTapInterruptEnabled;
-    private volatile boolean recentsCornerEnabled;
-    private volatile int recentsCornerDp = RecentsCornerGeometry.MIN_DP;
-    private RecentsCornerHooks activeRecentsCornerHooks;
-    private volatile boolean recentsHideNotRunningEnabled, recentsSwipeUpKillEnabled;
     private volatile boolean folderPagingEnabled;
     private volatile boolean folderCenterEnabled;
     private volatile boolean folderCloseTargetEnabled;
     private volatile boolean editAppIconNameEnabled;
-    private volatile boolean launcherHideAppMenuEnabled, launcherSpreadHiddenAppsEnabled;
+    private volatile boolean launcherHideAppMenuEnabled;
     private volatile boolean lockWidgetStartupFixEnabled;
-    private volatile boolean blockLockscreenLongPressEditEnabled;
     private volatile boolean folderRestoreColorEnabled;
     private volatile boolean widgetContourEnabled, menuContourEnabled;
     private volatile boolean iconContourEnabled, folderMenuAlignmentEnabled;
-    private volatile boolean fixIconPackPreview = true;
+    private volatile boolean fixIconPackPreview;
     private volatile boolean folderRadiusEnabled;
     private volatile int folderRadiusDp = ModuleSettings.FOLDER_RADIUS_DEFAULT;
     private volatile boolean launcherIconLabelGapEnabled;
     private volatile int launcherIconLabelGapDp = ModuleSettings.LAUNCHER_ICON_LABEL_GAP_DEFAULT;
     private LauncherIconLabelGapHooks activeLauncherIconLabelGapHooks;
     private volatile Context launcherContext;
-    private ContentObserver launcherSettingsObserver;
     private ContentObserver privacySpaceObserver;
     private ContentObserver moduleSettingsObserver;
-    private SettingsHooks activeSettingsHooks;
-    private StoreLayoutHooks activeStoreLayoutHooks;
-    private WeatherRecommendationHooks activeWeatherRecommendationHooks;
-    private WeatherBackgroundHooks activeWeatherBackgroundHooks;
     private ClockFontHooks activeClockFontHooks;
     private HeaderDateHooks activeHeaderDateHooks;
     private StatusBarLyricHooks activeStatusBarLyricHooks;
     private StatusBarLyricIconHooks activeStatusBarLyricIconHooks;
     private boolean hideStatusBarLyricIcon;
-    private TickerLyricHooks activeTickerLyricHooks;
-    private boolean tickerLyricAvoid;
-    private int tickerDisplayMode;
-    private boolean tickerLeftOfCutout;
     private boolean statusBarLyricAvoidEnabled = ModuleSettings.STATUS_BAR_LYRIC_AVOID_DEFAULT;
-    private ChargingInfoHooks activeChargingInfoHooks;
-    private int statusBarChargingInfoMode = ModuleSettings.STATUS_BAR_CHARGING_INFO_DEFAULT;
-    private CarrierVisibilityHooks activeCarrierVisibilityHooks;
-    private boolean hideCarrierEnabled;
     private SimpleQsTextHooks activeSimpleQsTextHooks;
     private SplitNetworkCardHooks activeSplitNetworkCardHooks;
     private CircleTileHooks activeCircleTileHooks;
@@ -266,23 +222,8 @@ public final class XposedInit extends XposedModule {
     private volatile boolean notificationLiquidGlassEnabled;
     private ColorOsMaterialHooks activeColorOsMaterialHooks;
     private LauncherContourHooks activeLauncherContourHooks;
-    private boolean notificationContourEnabled, mbackSystemTimeoutEnabled, mbackMissingAssistantHomeEnabled;
-    private MBackRippleHooks activeMBackRippleHooks;
-    private GestureBarWidthHooks activeGestureBarWidthHooks;
-    private boolean gestureBarWidthEnabled = true;
-    private int gestureBarWidthDp=ModuleSettings.GESTURE_BAR_WIDTH_DEFAULT;
-    private boolean backGestureArrowEnabled;
-    private boolean backGestureDarkBackgroundEnabled = true;
-    private int backGestureDarkOpacity = ModuleSettings.BACK_GESTURE_DARK_OPACITY_DEFAULT;
-    private BackGestureBackgroundHooks activeBackGestureBackgroundHooks;
-    private boolean backGestureWidthEnabled;
-    private boolean backGestureBlockIme;
-    private boolean backGestureRemoveSmart = true;
-    private BackGestureSmartHooks activeBackGestureSmartHooks;
-    private BackGestureWidthHooks activeBackGestureWidthHooks;
-    private int backGestureWidthDp = ModuleSettings.BACK_GESTURE_WIDTH_DEFAULT;
+    private boolean notificationContourEnabled;
     private int blurRadius = ModuleSettings.BLUR_DEFAULT;
-    private boolean settingsErrorLogged;
     private final Map<View, Drawable> originalCenterBackgrounds = new WeakHashMap<>();
     private final Map<ImageView, Integer> sliderIconColors = new WeakHashMap<>();
     private final Set<ImageView> volumeSliderIcons = Collections.newSetFromMap(new WeakHashMap<>());
@@ -297,7 +238,6 @@ public final class XposedInit extends XposedModule {
     private int cachedQsContainerId = -1;
     private int cachedMiniPanelId = -1;
     private int cachedPagerId = -1;
-    private int cachedStatusBarIconSize = -1;
     private ColorStateList cachedMonochromeDarkColors, cachedMonochromeLightColors;
     private Class<?> clsNotificationStack, clsNotificationRow, clsLandscapeHeadsUp, clsControlCenterPanel, clsQsStatusBar, clsQsContainer;
     private Class<?> clsToggleSeekBar, clsBrightnessSlider, clsQsIconView, clsConnectivityCard, clsDeviceCenterCard, clsSmartReplyLp, clsNotificationShadeWindow;
@@ -312,40 +252,24 @@ public final class XposedInit extends XposedModule {
     private volatile Boolean cachedWallpaperDarkAdjust;
     private ContentObserver wallpaperDarkObserver;
 
-    private ThemeColorHooks themeColorHooks;
     private final ImageDrawHookChain imageDrawHooks = new ImageDrawHookChain();
 
-    private boolean nightBlacklistInstalled;
     private boolean iconPackHooksInstalled;
     private String hookPackageName;
     private ClassLoader hookClassLoader;
-    private SharedPreferences cameraPrefs;
-    private SharedPreferences fontPrefs;
+    private SharedPreferences remotePrefs;
     private boolean hookSettingsWatched;
     private final SharedPreferences.OnSharedPreferenceChangeListener hookSettingsChanges = (prefs, key) -> {
-        if (key == null || ModuleSettings.SYSTEM_ICON_PACK.equals(key)
-                || ModuleSettings.DARK_APP_SPECIAL_PACKAGES.equals(key)
-                || ModuleSettings.DARK_APP_WHITELIST_MODE.equals(key)) requestInstallEnabledHooks();
+        if (key == null || ModuleSettings.SYSTEM_ICON_PACK.equals(key)) requestInstallEnabledHooks();
     };
-    private final SharedPreferences.OnSharedPreferenceChangeListener fontSettingsChanges =
-            (prefs, key) -> requestInstallEnabledHooks();
-
     @Override public void onPackageReady(PackageReadyParam param) {
         String packageName = param.getPackageName();
         if (HookSafety.isProtected(packageName)) return;
+        // The icon pack also applies to processes explicitly selected in LSPosed.
         hookPackageName = packageName;
         hookClassLoader = param.getClassLoader();
         installEnabledHooks();
         watchHookSettings();
-        if (themeColorHooks == null && DarkBackgroundTargets.contains(packageName)) {
-            try {
-                themeColorHooks = new ThemeColorHooks(packageName, cameraPreferences(),
-                        (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-                themeColorHooks.install(param.getClassLoader(), this::installDrawingHook, this::deoptimize);
-            } catch (RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot initialize appearance background hooks", error);
-            }
-        }
         installPackageHooks(packageName, param.getClassLoader());
         if ("com.meizu.assistant".equals(packageName)) {
             try {
@@ -358,26 +282,20 @@ public final class XposedInit extends XposedModule {
         }
     }
 
-    private SharedPreferences cameraPreferences() {
-        if (cameraPrefs == null) cameraPrefs = getRemotePreferences(CameraSettingsBridge.REMOTE_FILE);
-        return cameraPrefs;
-    }
-
-    private SharedPreferences fontPreferences() {
-        if (fontPrefs == null) fontPrefs = getRemotePreferences(SystemFontHooks.PREFS);
-        return fontPrefs;
+    private SharedPreferences remotePreferences() {
+        if (remotePrefs == null) remotePrefs = getRemotePreferences(ModuleSettingsBridge.REMOTE_FILE);
+        return remotePrefs;
     }
 
     private void watchHookSettings() {
         if (hookSettingsWatched) return;
         hookSettingsWatched = true;
-        cameraPreferences().registerOnSharedPreferenceChangeListener(hookSettingsChanges);
-        fontPreferences().registerOnSharedPreferenceChangeListener(fontSettingsChanges);
+        remotePreferences().registerOnSharedPreferenceChangeListener(hookSettingsChanges);
     }
 
     private void requestInstallEnabledHooks() {
         if (Looper.myLooper() == Looper.getMainLooper()) installEnabledHooks();
-        else new Handler(Looper.getMainLooper()).post(this::installEnabledHooks);
+        else mainHandler.post(this::installEnabledHooks);
     }
 
     /**
@@ -388,31 +306,15 @@ public final class XposedInit extends XposedModule {
         String packageName = hookPackageName;
         ClassLoader loader = hookClassLoader;
         if (packageName == null || loader == null) return;
-        if (SystemFontHooks.isActive(fontPreferences())) {
-            if (!"android".equals(packageName)) NativeFontHooks.hook(this);
-            FlymeFontProtection.install(this, loader);
-        }
-        if (!nightBlacklistInstalled
-                && (cameraPreferences().getBoolean(ModuleSettings.DARK_APP_SPECIAL_PACKAGES, false)
-                || cameraPreferences().getBoolean(ModuleSettings.DARK_APP_WHITELIST_MODE, false))) {
-            try {
-                new NightModeBlacklistHooks(cameraPreferences()).install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        this::deoptimize, (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-                nightBlacklistInstalled = true;
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot install native dark blacklist listener", error);
-            }
-        }
         installIconPackHooks(packageName, loader);
     }
 
     private void installIconPackHooks(String packageName, ClassLoader loader) {
-        if (iconPackHooksInstalled || !cameraPreferences().getBoolean(ModuleSettings.SYSTEM_ICON_PACK, false)) return;
+        if (iconPackHooksInstalled || !remotePreferences().getBoolean(ModuleSettings.SYSTEM_ICON_PACK, false)) return;
         try {
-            SystemIconPackHooks icons = new SystemIconPackHooks(cameraPreferences(),
+            SystemIconPackHooks icons = new SystemIconPackHooks(remotePreferences(),
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-            SignalHooks.Installer iconInstaller = (name, method, hooker, parameters) ->
+            HookInstaller iconInstaller = (name, method, hooker, parameters) ->
                     install(loader, name, method, hooker, parameters);
             icons.install(loader, iconInstaller, this::deoptimize);
             if ("com.android.systemui".equals(packageName))
@@ -420,7 +322,7 @@ public final class XposedInit extends XposedModule {
             if ("com.android.settings".equals(packageName))
                 icons.installSettings(loader, iconInstaller, this::deoptimize);
             if ("com.meizu.flyme.launcher".equals(packageName))
-                new SystemIconPackLauncherHooks(cameraPreferences(),
+                new SystemIconPackLauncherHooks(remotePreferences(),
                         (message, error) -> log(Log.ERROR, "FlymeMod", message, error))
                         .install(loader, iconInstaller, this::deoptimize);
             iconPackHooksInstalled = true;
@@ -431,229 +333,26 @@ public final class XposedInit extends XposedModule {
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
         ClassLoader loader = param.getClassLoader();
-        if (SystemFontHooks.isActive(getRemotePreferences(SystemFontHooks.PREFS))) {
-            SystemFontHooks.hook(this, loader);
-        } else {
-            log(Log.INFO, "FlymeMod", "System font hooks skipped: no custom font selected", null);
-        }
         try {
-            new HeyMelodyNoiseBridge(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
+            new HeyMelodyNoiseBridge(getRemotePreferences(ModuleSettingsBridge.REMOTE_FILE),
                     (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
                     .install(loader, (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot initialize HeyMelody system broker", error);
         }
         try {
-            ZygoteRestartBootHooks.install(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE)
-                            .getBoolean(ModuleSettings.FIX_ZYGOTE_RESTART_UNLOCK, false),
-                    () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE)
-                            .getBoolean(ModuleSettings.FIX_ZYGOTE_RESTART_PASSWORD, false),
-                    this::deoptimize,
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Zygote restart boot hooks", error);
-        }
-        try {
-            RootEnvironmentHideHooks.install(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    this::deoptimize,
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve root environment package visibility filter", error);
-        }
-        try {
-            CorePatchHooks.install(this, loader,
-                    () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-        } catch (RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot initialize CorePatch hooks", error);
-        }
-        try {
-            DeviceRightsHooks.installSystemServer(this, loader,
-                    () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-        } catch (RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot initialize device rights hooks", error);
-        }
-        try {
-            new AnrDialogHooks((message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, this::installDrawingHook);
-        } catch (RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot initialize native ANR theme hooks", error);
-        }
-        try {
-            new StatusBarOverlayServiceHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
+            new StatusBarOverlayServiceHooks(getRemotePreferences(ModuleSettingsBridge.REMOTE_FILE),
                     (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
                     .install(loader, (name, method, hooker, parameters) ->
                             install(loader, name, method, hooker, parameters), this::deoptimize);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve status-bar overlay lifecycle", error);
         }
-        try {
-            FingerprintSuccessHapticHooks.install(loader, getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters), this::deoptimize,
-                    (message,error) -> log(error==null?Log.INFO:Log.ERROR,"FlymeMod",message,error));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR,"FlymeMod","Cannot resolve fingerprint success feedback",error);
-        }
-        try {
-            BackGestureServiceHooks.install(loader, getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize,
-                    (message,error) -> log(error==null?Log.INFO:Log.ERROR,"FlymeMod",message,error));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme side gesture width", error);
-        }
-        try {
-            new SmallWindowLimitHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, (name, method, hooker, parameters) ->
-                            install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme small-window limit hooks", error);
-        }
-        try {
-            new SmallWindowInputHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, (name, method, hooker, parameters) ->
-                            install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme small-window input hooks", error);
-        }
-        try {
-            new GameWidthHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, (name, method, hooker, parameters) ->
-                            install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme landscape game width hooks", error);
-        }
     }
 
     private void installPackageHooks(String packageName, ClassLoader loader) {
-        if ("com.flyme.systemuiex".equals(packageName) || "com.android.systemui".equals(packageName)) {
-            try {
-                DeviceRightsHooks.installAppProcess(this, loader, packageName,
-                        () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                        (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-            } catch (RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot initialize device rights app hooks for " + packageName, error);
-            }
-            if ("com.flyme.systemuiex".equals(packageName)) return;
-        }
-        if ("com.flyme.systemuitools".equals(packageName)) {
-            try {
-                new WeltWindowHandles(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                        (message,error) -> log(error == null ? Log.INFO : Log.ERROR,"FlymeMod",message,error))
-                        .install(loader,(name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters),this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException error) {
-                log(Log.ERROR,"FlymeMod","Cannot resolve native welt handles",error);
-            }
-        }
-        if ("com.android.settings".equals(packageName)) {
-            new DeviceInfoExtrasHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, this::installDrawingHook);
-        }
-        if ("com.android.settings".equals(packageName)) {
-            try {
-                FingerprintAnimationHooks.installSettings(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        this::deoptimize,
-                        () -> getRemotePreferences(CameraSettingsBridge.REMOTE_FILE)
-                                .getBoolean(ModuleSettings.REMOVE_FINGERPRINT_ANIMATION, false));
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve fingerprint animation settings", error);
-            }
-        }
-        if ("com.meizu.flyme.sdkstage".equals(packageName)) {
-            try {
-                new NightModeAppHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                        (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                        .install(loader, (name, method, hooker, parameters) ->
-                                install(loader, name, method, hooker, parameters), this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve SDKStage dark app manager", error);
-            }
-            return;
-        }
-        if ("com.meizu.media.gallery".equals(packageName)) {
-            try {
-                new GalleryPreviewHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                        (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                        .install(loader, (name, method, hooker, parameters) ->
-                                install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve camera gallery preview hooks", error);
-            }
-            return;
-        }
-        if ("com.meizu.media.camera".equals(packageName)) {
-            try {
-                CameraHooks hooks = new CameraHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE), (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error));
-                SignalHooks.Installer installer = (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters);
-                hooks.installCamera(loader, installer, this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme camera hooks", error);
-            }
-            return;
-        }
-        if ("com.android.packageinstaller".equals(packageName)) {
-            try {
-                new InstallerHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error)).install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme installer classes", e);
-            }
-            return;
-        }
-        if ("com.meizu.flyme.weather".equals(packageName)) {
-            try {
-                activeWeatherRecommendationHooks = new WeatherRecommendationHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                activeWeatherRecommendationHooks.install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve weather recommendation classes", e);
-            }
-            try {
-                activeWeatherBackgroundHooks = new WeatherBackgroundHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                activeWeatherBackgroundHooks.install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve weather background classes", e);
-            }
-            return;
-        }
-        if ("com.meizu.mstore".equals(packageName)) {
-            try {
-                activeStoreLayoutHooks = new StoreLayoutHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                activeStoreLayoutHooks.install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve store layout classes", e);
-            }
-            try {
-                new StoreAdHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error)).install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve store splash classes", e);
-            }
-            return;
-        }
-        if ("com.android.settings".equals(packageName)) {
-            try {
-                activeSettingsHooks = new SettingsHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                activeSettingsHooks.install(loader,
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            } catch (ReflectiveOperationException e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme Settings classes", e);
-            }
-            return;
-        }
         if ("com.meizu.flyme.launcher".equals(packageName)) {
-            initializeAsyncLauncherSettings();
+            initializeSettings(this::refreshLauncherSettings, "FlymeMod-launcher-settings");
             try {
                 LauncherPullDownOffsetHooks.installLauncher(loader,
                         (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
@@ -663,20 +362,13 @@ public final class XposedInit extends XposedModule {
                 log(Log.ERROR, "FlymeMod", "Cannot install launcher pull-down offset hooks", error);
             }
             try {
-                new LauncherExtraRowHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
+                new LauncherExtraRowHooks(getRemotePreferences(ModuleSettingsBridge.REMOTE_FILE),
                         (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
                         .install(loader, this::installDrawingHook);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 log(Log.ERROR, "FlymeMod", "Cannot install isolated extra-row launcher layout", error);
             }
             installLauncherIconHiding(loader);
-            try {
-                new RecentsGestureJankHooks(loader, () -> stackedRecentsEnabled).install(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve stacked-recents data loading fix", error);
-            }
             try {
                 new LauncherDeadlockFixHooks(
                         (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
@@ -686,21 +378,12 @@ public final class XposedInit extends XposedModule {
                 log(Log.ERROR, "FlymeMod", "Cannot resolve launcher cold-start deadlock fix", error);
             }
             try {
-                new HomeIconMinimumSizeHooks(loader, this::loadSettings,
-                        () -> homeIconMinimumSizeEnabled, () -> homeIconMinimumSizeScale).install(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve home-animation minimum icon size", error);
-            }
-            try {
                 new LauncherHiddenAppsHooks(this::loadSettings, () -> launcherHideAppMenuEnabled,
-                        () -> launcherSpreadHiddenAppsEnabled,
                         (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
                         .install(loader, (name, method, hooker, parameters) ->
                                 install(loader, name, method, hooker, parameters), this::deoptimize);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve launcher hidden application shortcuts and gesture", error);
+                log(Log.ERROR, "FlymeMod", "Cannot resolve launcher hidden application shortcuts", error);
             }
             try {
                 new LauncherIconEditHooks(loader, this::loadSettings, () -> editAppIconNameEnabled,
@@ -716,45 +399,6 @@ public final class XposedInit extends XposedModule {
                         (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 log(Log.ERROR, "FlymeMod", "Cannot resolve folder app-close animation target", error);
-            }
-            try {
-                new StackedRecentsHooks(loader, this::loadSettings, () -> stackedRecentsEnabled,
-                        (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error)).install(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        loader, this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme stacked recent-task classes", error);
-            }
-            try {
-                new RecentsScrollTapInterruptHooks(loader, this::loadSettings, () -> recentsScrollTapInterruptEnabled,
-                        (message, error) -> log(Log.ERROR, "FlymeMod", message, error)).install(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme recents scroll-tap interrupt classes", error);
-            }
-            try {
-                new RecentsHooks(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                        () -> recentsHideNotRunningEnabled, () -> recentsSwipeUpKillEnabled, () -> stackedRecentsEnabled,
-                        (message, error) -> log(Log.ERROR, "FlymeMod", message, error)).install(loader, this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme recent-task classes", e);
-            }
-            try {
-                activeRecentsCornerHooks = new RecentsCornerHooks(loader, this::loadSettings,
-                        () -> recentsCornerEnabled, () -> recentsCornerDp,
-                        (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                activeRecentsCornerHooks.install(
-                        (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme recent-task corner geometry", error);
-            }
-            try {
-                new RecentsThumbnailBorderHooks(loader,getRemotePreferences(CameraSettingsBridge.REMOTE_FILE)).install(
-                        (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters),this::deoptimize);
-            } catch(ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR,"FlymeMod","Cannot resolve recent-task thumbnail border",error);
             }
             try {
                 new FolderHooks(loader,
@@ -806,25 +450,8 @@ public final class XposedInit extends XposedModule {
             }
             return;
         }
-        if("com.flyme.systemuieditor".equals(packageName)) {
-            android.content.SharedPreferences editorPrefs = getRemotePreferences(CameraSettingsBridge.REMOTE_FILE);
-            try {
-                new ClockPreviewFontHooks(loader, editorPrefs,
-                        (message,error) -> log(Log.ERROR,"FlymeMod",message,error)).install(
-                        (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters),this::deoptimize);
-            } catch(ReflectiveOperationException | RuntimeException | LinkageError error) {
-                log(Log.ERROR,"FlymeMod","Cannot resolve clock editor preview classes",error);
-            }
-            try {
-                new LockscreenEditorDateHooks(loader, editorPrefs,
-                        (message,error) -> log(Log.ERROR,"FlymeMod",message,error)).install(
-                        (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters),this::deoptimize);
-            } catch(RuntimeException | LinkageError error) {
-                log(Log.ERROR,"FlymeMod","Cannot resolve lockscreen editor date preview hooks",error);
-            }
-        }
         if (!"com.android.systemui".equals(packageName)) return;
-        initializeAsyncSystemUiSettings();
+        initializeSettings(this::refreshSystemUiSettings, "FlymeMod-systemui-settings");
         initSystemUiCaches(loader);
         try {
             new MediaStartupHooks(this).install(loader);
@@ -874,8 +501,7 @@ public final class XposedInit extends XposedModule {
             log(Log.ERROR, "FlymeMod", "Cannot resolve network tile bridge", error);
         }
         try {
-            new HomeControlsTileHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error))
+            new HomeControlsTileHooks((message, error) -> log(Log.ERROR, "FlymeMod", message, error))
                     .install(loader, (name, method, hooker, parameters) ->
                             install(loader, name, method, hooker, parameters));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
@@ -889,40 +515,10 @@ public final class XposedInit extends XposedModule {
             log(Log.ERROR, "FlymeMod", "Cannot resolve Google services tile bridge", error);
         }
         try {
-            new SplashScreenBlackHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE)).install(loader,
-                    (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters),this::deoptimize);
-        } catch(ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR,"FlymeMod","Cannot resolve system splash background classes",error);
-        }
-        try {
-            new AppNavigationHooks(getRemotePreferences(CameraSettingsBridge.REMOTE_FILE),
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error))
-                    .install(loader, (name, method, hooker, parameters) ->
-                            install(loader, name, method, hooker, parameters));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve SystemUI application navigation hooks", error);
-        }
-
-        try {
             new LockWidgetStartupHooks(loader, this::loadSettings, () -> lockWidgetStartupFixEnabled).install(
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve lockscreen widget startup hooks", error);
-        }
-
-        try {
-            new LockscreenLongPressHooks(loader, this::loadSettings, () -> blockLockscreenLongPressEditEnabled).install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve lockscreen long press edit hooks", error);
-        }
-        try {
-            FingerprintAnimationHooks.installSystemUi(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    this::deoptimize,
-                    () -> cameraPreferences().getBoolean(ModuleSettings.REMOVE_FINGERPRINT_ANIMATION, false));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve fingerprint animation effects", error);
         }
 
         try {
@@ -949,17 +545,6 @@ public final class XposedInit extends XposedModule {
         }
 
         try {
-            activeTickerLyricHooks = new TickerLyricHooks(this::loadSettings, () -> tickerLyricAvoid, () -> tickerDisplayMode, () -> tickerLeftOfCutout,
-                    (source, copy) -> {
-                        Icon icon = originalNotificationIcons.get(source);
-                        if (icon != null) originalNotificationIcons.put(copy, icon);
-                    });
-            activeTickerLyricHooks.install(loader, (name, method, hooker, parameters) ->
-                    install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve notification ticker hooks", error);
-        }
-        try {
             activeStatusBarLyricIconHooks = new StatusBarLyricIconHooks(this::loadSettings, () -> hideStatusBarLyricIcon);
             activeStatusBarLyricIconHooks.install(loader, (name, method, hooker, parameters) ->
                     install(loader, name, method, hooker, parameters), this::deoptimize);
@@ -974,14 +559,11 @@ public final class XposedInit extends XposedModule {
             log(Log.ERROR, "FlymeMod", "Cannot resolve status-bar lyric clock hooks", error);
         }
         try {
-            activeClockFontHooks = new ClockFontHooks(loader, this::loadSettings, () -> lockClockFont, () -> lockClockFont,
+            activeClockFontHooks = new ClockFontHooks(loader, this::loadSettings,
                     () -> statusBarClockFont, () -> controlCenterClockFont,
                     () -> statusBarClockWeight, () -> controlCenterClockWeight,
-                    () -> lockClockMonospace, () -> lockClockMonospace,
                     () -> statusBarClockMonospace, () -> controlCenterClockMonospace,
-                    () -> clockFontWeight, () -> lockClockSpacing, () -> lockClockSpacing,
                     () -> statusBarClockSpacing,
-                    () -> lockClockSpacingEnabled, () -> lockClockSpacingEnabled,
                     () -> statusBarClockSpacingEnabled,
                     () -> controlCenterClockDateUpEnabled,
                     () -> controlCenterClockDateUpDistance, () -> controlCenterButtonsUpEnabled,
@@ -1001,13 +583,6 @@ public final class XposedInit extends XposedModule {
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve merged shade refresh rate policy", error);
-        }
-        try {
-            activeCarrierVisibilityHooks = new CarrierVisibilityHooks(this::loadSettings, () -> hideCarrierEnabled);
-            activeCarrierVisibilityHooks.install(loader, (name, method, hooker, parameters) ->
-                    install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve carrier label visibility hooks", error);
         }
         activeHeaderDateHooks = new HeaderDateHooks(this::loadSettings, () -> hideLunarEnabled,
                 () -> controlCenterSingleLineEnabled, () -> controlCenterSingleLineSize,
@@ -1055,15 +630,6 @@ public final class XposedInit extends XposedModule {
             log(Log.ERROR, "FlymeMod", "Cannot resolve Bluetooth device count labels", error);
         }
         try {
-            new AodMovementHooks(loader, this::loadSettings, () -> limitAodMovementEnabled,
-                    () -> limitAodMovementRangeDp,
-                    message -> log(Log.INFO, "FlymeMod", message)).install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    loader, this::deoptimize);
-        } catch (RuntimeException | LinkageError e) {
-            log(Log.ERROR, "FlymeMod", "Cannot install Flyme AOD movement hooks", e);
-        }
-        try {
             activePseudoTrueToneHooks = new PseudoTrueToneHooks(loader, this::loadSettings,
                     () -> trueToneMode,
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
@@ -1071,18 +637,6 @@ public final class XposedInit extends XposedModule {
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
         } catch (RuntimeException | LinkageError e) {
             log(Log.ERROR, "FlymeMod", "Cannot install True Tone hooks", e);
-        }
-        try {
-            activeLockscreenDateHooks = new LockscreenDateHooks(loader, this::loadSettings,
-                    () -> lockDateSinkEnabled, () -> lockDateSinkDp,
-                    () -> lockDateTextSizeEnabled, () -> lockDateTextSizeSp,
-                    () -> lockDateWeatherEnabled,
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-            activeLockscreenDateHooks.install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    this::deoptimize);
-        } catch (RuntimeException | LinkageError e) {
-            log(Log.ERROR, "FlymeMod", "Cannot install lockscreen date hooks", e);
         }
         try {
             new VolumeStepHooks(loader, this::loadSettings, () -> volumeFirstFourMode).install(
@@ -1116,68 +670,6 @@ public final class XposedInit extends XposedModule {
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve notification assistant suggestion hooks", error);
-        }
-        try {
-            activeBackGestureBackgroundHooks = new BackGestureBackgroundHooks(loader, this::loadSettings,
-                    () -> backGestureDarkBackgroundEnabled, () -> backGestureDarkOpacity, () -> backGestureArrowEnabled);
-            activeBackGestureBackgroundHooks.install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve back gesture background", error);
-        }
-        try {
-            activeBackGestureWidthHooks = new BackGestureWidthHooks(loader, this::loadSettings,
-                    () -> backGestureWidthEnabled, () -> backGestureWidthDp, () -> backGestureRemoveSmart,
-                    (message,error) -> log(error==null?Log.INFO:Log.ERROR,"FlymeMod",message,error));
-            activeBackGestureWidthHooks.install(
-                    (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters), this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR,"FlymeMod","Cannot resolve back gesture width",error);
-        }
-        try {
-            BackGestureImeHooks.install(loader, this::loadSettings, () -> backGestureBlockIme,
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error),
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    this::deoptimize);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve keyboard back gesture exclusion", error);
-        }
-        try {
-            activeBackGestureSmartHooks = new BackGestureSmartHooks(loader, this::loadSettings, () -> backGestureRemoveSmart,
-                    (message,error) -> log(error==null?Log.INFO:Log.ERROR,"FlymeMod",message,error));
-            activeBackGestureSmartHooks.install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve back gesture direction", error);
-        }
-        try {
-            activeMBackRippleHooks=new MBackRippleHooks(loader, () -> gestureBarWidthEnabled, () -> gestureBarWidthDp,
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-            activeMBackRippleHooks.install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve mBack pressed ripple bounds", error);
-        }
-        try {
-            activeGestureBarWidthHooks=new GestureBarWidthHooks(loader,this::loadSettings,
-                    () -> gestureBarWidthEnabled, () -> gestureBarWidthDp);
-            activeGestureBarWidthHooks.install(
-                    (name, method, hooker, parameters) -> install(loader,name,method,hooker,parameters));
-        } catch(ReflectiveOperationException error) {
-            log(Log.ERROR,"FlymeMod","Cannot resolve gesture bar width",error);
-        }
-        try {
-            new MBackAssistantHooks(loader, this::loadSettings, () -> mbackMissingAssistantHomeEnabled).install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve mBack assistant fallback", error);
-        }
-        try {
-            new MBackTimeoutHooks(loader, this::loadSettings, () -> mbackSystemTimeoutEnabled,
-                    (message, error) -> log(error == null ? Log.INFO : Log.ERROR, "FlymeMod", message, error)).install(
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve non-pressure mBack timeout", error);
         }
         try {
             new NotificationExpansionHooks(loader, this::loadSettings, () -> nativeNotificationExpansionEnabled,
@@ -1246,46 +738,6 @@ public final class XposedInit extends XposedModule {
                     (name,method,hooker,parameters) -> install(loader,name,method,hooker,parameters));
         } catch (ReflectiveOperationException | RuntimeException error) {
             log(Log.ERROR,"FlymeMod","Cannot resolve merged notification background fade",error);
-        }
-        try {
-            activeChargingInfoHooks = new ChargingInfoHooks(loader, this::loadSettings,
-                    () -> statusBarChargingInfoMode, (view, reference) -> {
-                        if (activeClockFontHooks != null) activeClockFontHooks.applyStatusBarFont(view, reference);
-                        else {
-                            view.setTypeface(reference.getTypeface());
-                            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, reference.getTextSize());
-                            view.setIncludeFontPadding(reference.getIncludeFontPadding());
-                        }
-                    }, (message, error) -> log(Log.ERROR, "FlymeMod", message, error),
-                    message -> log(Log.INFO, "FlymeMod", message));
-            activeChargingInfoHooks.install((name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme charging information view", error);
-        }
-        try {
-            activeNetworkIconOrderHooks = new NetworkIconOrderHooks(this::loadSettings, () -> networkIconOrder, () -> statusBarIconStyle);
-            activeNetworkIconOrderHooks.install(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve native network icon ordering", error);
-        }
-        try {
-            activeStatusBarIconHooks = new StatusBarIconHooks(loader, this::loadSettings, () -> statusBarIconStyle);
-            activeStatusBarIconHooks.setWifiDetails(() -> wifiActivityEnabled, () -> wifiVersionEnabled);
-            activeStatusBarIconHooks.setBatteryVisibleListener(view -> {
-                if (activeChargingInfoHooks != null) activeChargingInfoHooks.onBatteryDrawn(view);
-            });
-            activeStatusBarIconHooks.install(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);
-            new SignalHooks(loader,
-                    (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                    this::loadSettings, view -> {
-                        if (activeClockFontHooks != null) activeClockFontHooks.applyStatusBarFont(view);
-                    },
-                    () -> mergeDualSignalEnabled, () -> separateNetworkTypeEnabled, () -> statusBarIconStyle,
-                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error)).install();
-        } catch (ReflectiveOperationException e) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve Flyme mobile signal classes", e);
         }
         try {
             activeEmptyShadeTextHooks = new EmptyShadeTextHooks(loader, this::loadSettings,
@@ -2078,8 +1530,8 @@ public final class XposedInit extends XposedModule {
     }
 
     private int lightBackgroundColor() {
-        boolean night = backgroundThemeContext != null
-                && (backgroundThemeContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+        boolean night = settingsContext != null
+                && (settingsContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                         == Configuration.UI_MODE_NIGHT_YES;
         return Color.argb(Math.round(LightBackgroundOpacity.effective(lightBackgroundOpacity, night) * 255f / 100f), 255, 255, 255);
     }
@@ -3068,15 +2520,7 @@ public final class XposedInit extends XposedModule {
     }
 
     private Set<String> effectiveHiddenLauncherPackages() {
-        Set<String> legacy = hiddenLauncherPackages;
-        if (privacySpaceRunning) return legacy;
-        Set<String> privacy = privacySpacePackages;
-        if (legacy.isEmpty()) return privacy;
-        if (privacy.isEmpty()) return legacy;
-        Set<String> merged = new java.util.HashSet<>(privacy.size() + legacy.size());
-        merged.addAll(privacy);
-        merged.addAll(legacy);
-        return merged;
+        return privacySpaceRunning ? Collections.emptySet() : privacySpacePackages;
     }
 
     private void installLauncherIconHiding(ClassLoader loader) {
@@ -3085,25 +2529,7 @@ public final class XposedInit extends XposedModule {
 
             loadSettings(launcherContext);
             refreshPrivacySpaceCache(launcherContext);
-            if (launcherSettingsObserver == null) {
-                appliedLauncherHiddenPackages = effectiveHiddenLauncherPackages();
-                appliedFullyHiddenComponents = fullyHiddenLauncherComponents;
-                launcherSettingsObserver = new ContentObserver(mainHandler) {
-                    @Override public void onChange(boolean selfChange) {
-                        if (asyncSystemUiSettings) {
-                            systemUiSettings.invalidate();
-                            return;
-                        }
-                        synchronized (XposedInit.this) {
-                            settingsLoaded = false;
-                            loadSettings(launcherContext);
-                        }
-                        notifyLauncherHiddenAppsIfChanged();
-                    }
-                };
-                launcherContext.getContentResolver().registerContentObserver(
-                        ModuleSettings.URI, false, launcherSettingsObserver);
-            }
+            appliedLauncherHiddenPackages = effectiveHiddenLauncherPackages();
             if (privacySpaceObserver == null) {
                 privacySpaceObserver = new ContentObserver(mainHandler) {
                     @Override public void onChange(boolean selfChange) {
@@ -3121,12 +2547,10 @@ public final class XposedInit extends XposedModule {
             return chain.proceed();
         });
         install(loader, "android.content.pm.LauncherApps", "getActivityList", chain -> {
-            boolean bypassPrivacy = Boolean.TRUE.equals(LauncherHiddenAppsFolder.BYPASS_HIDDEN_FILTER.get());
             if (launcherContext != null) loadSettings(launcherContext);
             Object result = chain.proceed();
-            Set<ComponentName> fullyHidden = fullyHiddenLauncherComponents;
-            Set<String> effective = bypassPrivacy ? Collections.emptySet() : effectiveHiddenLauncherPackages();
-            if ((effective.isEmpty() && fullyHidden.isEmpty()) || !(result instanceof List<?> activities)) return result;
+            Set<String> effective = effectiveHiddenLauncherPackages();
+            if (effective.isEmpty() || !(result instanceof List<?> activities)) return result;
             List<Object> visible = new ArrayList<>(activities.size());
             for (Object activity : activities) {
                 if (!(activity instanceof LauncherActivityInfo info)) {
@@ -3134,7 +2558,7 @@ public final class XposedInit extends XposedModule {
                     continue;
                 }
                 ComponentName cn = info.getComponentName();
-                if (cn == null || (!effective.contains(cn.getPackageName()) && !fullyHidden.contains(cn))) {
+                if (cn == null || !effective.contains(cn.getPackageName())) {
                     visible.add(activity);
                 }
             }
@@ -3143,8 +2567,7 @@ public final class XposedInit extends XposedModule {
         install(loader, "com.android.launcher3.AppFilter", "shouldShowApp", chain -> {
             if (launcherContext != null) loadSettings(launcherContext);
             ComponentName component = (ComponentName) chain.getArg(0);
-            if (component != null && (effectiveHiddenLauncherPackages().contains(component.getPackageName())
-                    || fullyHiddenLauncherComponents.contains(component))) {
+            if (component != null && effectiveHiddenLauncherPackages().contains(component.getPackageName())) {
                 return false;
             }
             return chain.proceed();
@@ -3152,15 +2575,14 @@ public final class XposedInit extends XposedModule {
         install(loader, "com.android.launcher3.model.WorkspaceItemProcessor", "processItem", chain -> {
             if (launcherContext != null) loadSettings(launcherContext);
             Set<String> effective = effectiveHiddenLauncherPackages();
-            Set<ComponentName> fullyHidden = fullyHiddenLauncherComponents;
-            if (!effective.isEmpty() || !fullyHidden.isEmpty()) {
+            if (!effective.isEmpty()) {
                 var cursorField = chain.getThisObject().getClass().getDeclaredField("c");
                 cursorField.setAccessible(true);
                 Object cursor = cursorField.get(chain.getThisObject());
                 if (cursor.getClass().getField("itemType").getInt(cursor) == 0) {
                     Intent intent = (Intent) cursor.getClass().getMethod("parseIntent").invoke(cursor);
                     ComponentName cn = intent == null ? null : intent.getComponent();
-                    if (cn != null && (effective.contains(cn.getPackageName()) || fullyHidden.contains(cn))) {
+                    if (cn != null && effective.contains(cn.getPackageName())) {
                         return null;
                     }
                 }
@@ -3551,72 +2973,6 @@ public final class XposedInit extends XposedModule {
             return chain.proceed();
         }, StatusBarNotification.class);
         try {
-            Class<?> controller = loader.loadClass("com.flyme.aod.presenter.AODNotificationController");
-            Class<?> entry = loader.loadClass("com.android.systemui.statusbar.notification.collection.NotificationEntry");
-            controller.getDeclaredMethod("insertNotificationData", entry);
-            java.lang.reflect.Field contextField = controller.getField("mContext");
-            java.lang.reflect.Method getSbn = entry.getMethod("getSbn");
-            java.lang.reflect.Field iconField = loader.loadClass("com.flyme.aod.presenter.AODNotificationController$NotificationData")
-                    .getField("notificationDrawable");
-            java.lang.reflect.Field[] maps = new java.lang.reflect.Field[4];
-            String[] names = {"mNotificationData", "mThirdAppNotificationData", "mOngoingNotificationData", "mFilterNotificationData"};
-            for (int i = 0; i < names.length; i++) maps[i] = controller.getField(names[i]);
-            install(loader, controller.getName(), "insertNotificationData", chain -> {
-                Object result = chain.proceed();
-                Context context = (Context) contextField.get(chain.getThisObject());
-                loadSettings(context);
-                if (!originalNotificationIconsEnabled) return result;
-                StatusBarNotification sbn = (StatusBarNotification) getSbn.invoke(chain.getArg(0));
-                Icon original = originalNotificationIcons.get(sbn.getNotification());
-                if (original == null) return result;
-                try {
-                    Drawable drawable = original.loadDrawable(context);
-                    if (drawable == null) return result;
-                    String packageName = (String) sbn.getClass().getMethod("getOrigPackageName").invoke(sbn);
-                    for (java.lang.reflect.Field mapField : maps) {
-                        Object data = ((Map<?, ?>) mapField.get(chain.getThisObject())).get(packageName);
-                        if (data != null) iconField.set(data, new OriginalNotificationIcon(drawable));
-                    }
-                } catch (ReflectiveOperationException | RuntimeException error) {
-                    log(Log.ERROR, "FlymeMod", "Cannot load original lockscreen notification icon " + sbn.getPackageName(), error);
-                }
-                return result;
-            }, entry);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot hook original lockscreen notification icons", error);
-        }
-        try {
-            Class<?> ticker = loader.loadClass("com.flyme.systemui.statusbar.ticker.MarqueeTicker");
-            Class<?> segment = loader.loadClass("com.flyme.systemui.statusbar.ticker.MarqueeTicker$Segment");
-            java.lang.reflect.Field contextField = ticker.getField("mContext");
-            // Ensure queued segments reach the constructor hook even on optimized ROM builds.
-            deoptimize(ticker.getDeclaredMethod("addEntry", StatusBarNotification.class));
-            hook(segment.getDeclaredConstructor(ticker, StatusBarNotification.class, Drawable.class, CharSequence.class))
-                    .intercept(chain -> {
-                        Context context = (Context) contextField.get(chain.getArg(0));
-                        loadSettings(context);
-                        StatusBarNotification sbn = (StatusBarNotification) chain.getArg(1);
-                        Icon original = !originalNotificationIconsEnabled || sbn == null ? null
-                                : originalNotificationIcons.get(sbn.getNotification());
-                        Drawable drawable = (Drawable) chain.getArg(2);
-                        float scale = 1f;
-                        if (original != null) try {
-                            Drawable loaded = original.loadDrawable(context);
-                            if (loaded != null) { drawable = loaded; scale = .65f; }
-                        } catch (RuntimeException error) {
-                            log(Log.ERROR, "FlymeMod", "Cannot load original ticker icon " + sbn.getPackageName(), error);
-                        }
-                        if (drawable == null) return chain.proceed();
-                        int sizeId = context.getResources().getIdentifier("status_bar_icon_size", "dimen", "com.android.systemui");
-                        int size = context.getResources().getDimensionPixelSize(sizeId);
-
-                        return chain.proceed(new Object[]{chain.getArg(0), sbn,
-                                new TickerNotificationIcon(drawable, size, scale), chain.getArg(3)});
-                    });
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            log(Log.ERROR, "FlymeMod", "Cannot hook original ticker notification icons", error);
-        }
-        try {
             Class<?> statusBarIcon = Class.forName("com.android.internal.statusbar.StatusBarIcon", false, loader);
             Method cloneIcon = statusBarIcon.getMethod("clone");
             Field iconField = statusBarIcon.getField("icon");
@@ -3653,59 +3009,6 @@ public final class XposedInit extends XposedModule {
             }, Canvas.class);
         } catch (ReflectiveOperationException e) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve notification icon descriptor", e);
-        }
-    }
-
-    private static final class TickerNotificationIcon extends DrawableWrapper {
-        private final int size;
-        private final float scale;
-        private final int sourceWidth, sourceHeight;
-        TickerNotificationIcon(Drawable drawable, int size, float scale) {
-            super(drawable);
-            this.size = size; this.scale = scale;
-            sourceWidth = drawable.getIntrinsicWidth(); sourceHeight = drawable.getIntrinsicHeight();
-        }
-        @Override public int getIntrinsicWidth() { return size; }
-        @Override public int getIntrinsicHeight() { return size; }
-        @Override protected void onBoundsChange(android.graphics.Rect bounds) {
-            int width = bounds.width(), height = bounds.height();
-            float fit = sourceWidth > 0 && sourceHeight > 0
-                    ? Math.min(width / (float) sourceWidth, height / (float) sourceHeight) : 1f;
-            int w = sourceWidth > 0 && sourceHeight > 0 ? Math.round(sourceWidth * fit) : width;
-            int h = sourceWidth > 0 && sourceHeight > 0 ? Math.round(sourceHeight * fit) : height;
-            int left = bounds.left + (width - w) / 2, top = bounds.top + (height - h) / 2;
-            getDrawable().setBounds(left, top, left + w, top + h);
-        }
-        @Override public void draw(Canvas canvas) {
-            int saved = canvas.save();
-            try {
-                canvas.scale(scale, scale, getBounds().exactCenterX(), getBounds().exactCenterY());
-                super.draw(canvas);
-            } finally { canvas.restoreToCount(saved); }
-        }
-    }
-
-    private static final class OriginalNotificationIcon extends DrawableWrapper {
-        private final float scale;
-
-        OriginalNotificationIcon(Drawable drawable) {
-            this(drawable, .65f);
-        }
-
-        OriginalNotificationIcon(Drawable drawable, float scale) {
-            super(drawable);
-            this.scale = scale;
-        }
-
-        @Override public void draw(Canvas canvas) {
-            int saved = canvas.save();
-            try {
-                // Scale only the artwork; preserve native layout, intrinsic size and tinting.
-                canvas.scale(scale, scale, getBounds().exactCenterX(), getBounds().exactCenterY());
-                super.draw(canvas);
-            } finally {
-                canvas.restoreToCount(saved);
-            }
         }
     }
 
@@ -3759,35 +3062,17 @@ public final class XposedInit extends XposedModule {
         catch (ClassNotFoundException | LinkageError ignored) { return null; }
     }
 
-    private boolean asyncSystemUiSettings;
     private volatile Context settingsContext;
-    private AsyncSettingsSnapshot<android.database.MatrixCursor> systemUiSettings;
+    private AsyncSettingsSnapshot<SettingsSnapshot> settingsReader;
 
-    private void initializeAsyncSystemUiSettings() {
-        systemUiSettings = new AsyncSettingsSnapshot<>(java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
-                Thread thread = new Thread(task, "FlymeMod-settings");
-                thread.setDaemon(true);
-                return thread;
-            }), mainHandler::post, this::readSettingsSnapshot,
-                    snapshot -> refreshSettings(settingsContext, snapshot),
-                    error -> log(Log.ERROR, "FlymeMod", "Cannot load control center settings asynchronously", error),
-                    android.os.SystemClock::uptimeMillis, mainHandler::postDelayed);
-        asyncSystemUiSettings = true;
-    }
-
-    private void initializeAsyncLauncherSettings() {
-        systemUiSettings = new AsyncSettingsSnapshot<>(java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
-                Thread thread = new Thread(task, "FlymeMod-launcher-settings");
-                thread.setDaemon(true);
-                return thread;
-            }), mainHandler::post, this::readSettingsSnapshot,
-                    snapshot -> {
-                        refreshSettings(settingsContext, snapshot);
-                        notifyLauncherHiddenAppsIfChanged();
-                    },
-                    error -> log(Log.ERROR, "FlymeMod", "Cannot load launcher settings asynchronously", error),
-                    android.os.SystemClock::uptimeMillis, mainHandler::postDelayed);
-        asyncSystemUiSettings = true;
+    private void initializeSettings(java.util.function.Consumer<SettingsSnapshot> apply, String threadName) {
+        settingsReader = new AsyncSettingsSnapshot<>(java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, threadName);
+            thread.setDaemon(true);
+            return thread;
+        }), mainHandler::post, this::readSettingsSnapshot, apply,
+                error -> log(Log.ERROR, "FlymeMod", "Cannot refresh settings in " + hookPackageName, error),
+                mainHandler::postDelayed);
     }
 
     private void notifyLauncherHiddenAppsIfChanged() {
@@ -3795,16 +3080,12 @@ public final class XposedInit extends XposedModule {
         ClassLoader loader = hookClassLoader;
         if (ctx == null || loader == null) return;
         Set<String> current = effectiveHiddenLauncherPackages();
-        Set<ComponentName> currentFully = fullyHiddenLauncherComponents;
         Set<String> previous;
-        Set<ComponentName> previousFully;
         synchronized (this) {
             previous = appliedLauncherHiddenPackages;
-            previousFully = appliedFullyHiddenComponents;
             appliedLauncherHiddenPackages = current;
-            appliedFullyHiddenComponents = currentFully;
         }
-        if (previous.equals(current) && previousFully.equals(currentFully)) return;
+        if (previous.equals(current)) return;
         try {
             Object appState = Class.forName("com.android.launcher3.LauncherAppState", false, loader)
                     .getMethod("getInstance", Context.class).invoke(null, ctx);
@@ -3815,36 +3096,22 @@ public final class XposedInit extends XposedModule {
         }
     }
 
-    private android.database.MatrixCursor readSettingsSnapshot() {
-        Context context = settingsContext;
-        if (context == null) return null;
-        try (Cursor source = context.getContentResolver().query(ModuleSettings.URI, null, null, null, null)) {
+    private SettingsSnapshot readSettingsSnapshot() {
+        try (Cursor source = settingsContext.getContentResolver().query(ModuleSettings.URI, null, null, null, null)) {
             if (source == null || !source.moveToFirst()) return null;
-            // Fully detach from the remote cursor before publishing it to the UI thread.
-            android.database.MatrixCursor result = new android.database.MatrixCursor(source.getColumnNames(), 1);
-            Object[] row = new Object[source.getColumnCount()];
-            for (int i = 0; i < row.length; i++) row[i] = source.getString(i);
-            result.addRow(row);
-            return result;
+            // Older providers may also expose removed, non-numeric settings.
+            return new SettingsSnapshot(source.getColumnNames(),
+                    i -> source.getType(i) == Cursor.FIELD_TYPE_INTEGER ? source.getInt(i) : null);
         }
     }
 
     private void loadSettings(Context context) {
-        if (settingsLoaded) return;
-        if (asyncSystemUiSettings) {
-            if (settingsContext == null && context != null) {
-                Context app = context.getApplicationContext();
-                settingsContext = app == null ? context : app;
-            }
-            if (settingsContext != null) ensureModuleSettingsObserver(settingsContext);
-            systemUiSettings.request();
-            return;
-        }
-        loadSettingsNow(context, null);
+        if (settingsLoaded || settingsReader == null || context == null) return;
+        ensureModuleSettingsObserver(context);
+        settingsReader.request();
     }
 
-    private void refreshSettings(Context context, Cursor snapshot) {
-        boolean previousBackSmart = backGestureRemoveSmart;
+    private void refreshSystemUiSettings(SettingsSnapshot snapshot) {
         boolean previousWhiteActive = whiteActiveEnabled;
         boolean previousDarken = darkenEnabled;
         int previousOpacity = whiteActiveOpacity;
@@ -3852,28 +3119,14 @@ public final class XposedInit extends XposedModule {
         int previousActiveColor = customActiveColor;
         int previousLightOpacity = lightBackgroundOpacity;
         boolean previousLight = lightEnabled;
-        settingsLoaded = false;
-        loadSettingsNow(context, snapshot);
+        applySystemUiSettings(snapshot);
         refreshWallpaperStartupFix();
-        if (activeBackGestureSmartHooks != null && previousBackSmart != backGestureRemoveSmart)
-            activeBackGestureSmartHooks.refresh();
-        if(activeMBackRippleHooks!=null)activeMBackRippleHooks.refresh();
-        if(activeGestureBarWidthHooks!=null)activeGestureBarWidthHooks.refresh();
-        if (activeBackGestureWidthHooks != null) activeBackGestureWidthHooks.refresh();
-        if (activeBackGestureBackgroundHooks != null) activeBackGestureBackgroundHooks.refresh();
         reapplyStatusIconVisibility();
         if (activeHeadsUpWidthHooks != null) activeHeadsUpWidthHooks.refresh();
         if (activeHeaderDateHooks != null) activeHeaderDateHooks.refresh();
         if (activeClockFontHooks != null) activeClockFontHooks.refresh();
-        if (activeStatusBarIconHooks != null) activeStatusBarIconHooks.refresh();
-        if (activeNetworkIconOrderHooks != null) activeNetworkIconOrderHooks.refresh();
-        if (activeChargingInfoHooks != null) activeChargingInfoHooks.refresh();
         if (activeStatusBarLyricHooks != null) activeStatusBarLyricHooks.refresh();
         if (activeStatusBarLyricIconHooks != null) activeStatusBarLyricIconHooks.refresh();
-        if (activeTickerLyricHooks != null) activeTickerLyricHooks.refresh();
-        if (activeRecentsCornerHooks != null) activeRecentsCornerHooks.refresh();
-        if (activeLauncherIconLabelGapHooks != null) activeLauncherIconLabelGapHooks.refresh();
-        if (activeCarrierVisibilityHooks != null) activeCarrierVisibilityHooks.refresh();
         if (activeSimpleQsTextHooks != null) activeSimpleQsTextHooks.refresh();
         if (activeCombinedSettingsButtonHooks != null) activeCombinedSettingsButtonHooks.refresh();
         if (activeCombinedNotificationWidthHooks != null) activeCombinedNotificationWidthHooks.refresh();
@@ -3900,7 +3153,6 @@ public final class XposedInit extends XposedModule {
         for (View button : new ArrayList<>(conversationExpandButtonMargins.keySet()))
             if (button != null) button.requestLayout();
         if (activeColorOsMaterialHooks != null) activeColorOsMaterialHooks.refresh();
-        if (activeLauncherContourHooks != null) activeLauncherContourHooks.refresh();
         boolean activeThemeChanged = previousWhiteActive != whiteActiveEnabled
                 || previousStyle != controlCenterStyle || previousActiveColor != customActiveColor
                 || previousDarken != darkenEnabled;
@@ -3911,11 +3163,10 @@ public final class XposedInit extends XposedModule {
         if (activeTileBackdropHooks != null) activeTileBackdropHooks.refresh();
         if (activeControlCenterForegroundHooks != null) activeControlCenterForegroundHooks.refresh();
         if (tileForegroundBrightness != null) tileForegroundBrightness.refresh();
-        if (activeLockscreenDateHooks != null) activeLockscreenDateHooks.refreshAll();
         if (activeEmptyShadeTextHooks != null) activeEmptyShadeTextHooks.refresh();
         if (activeCombinedExpandSinkHooks != null) activeCombinedExpandSinkHooks.refresh();
         if (activePseudoTrueToneHooks != null) {
-            if (backgroundThemeContext != null) activePseudoTrueToneHooks.attachContext(backgroundThemeContext);
+            if (settingsContext != null) activePseudoTrueToneHooks.attachContext(settingsContext);
             activePseudoTrueToneHooks.onSettingsChanged();
         }
         if (previousDarken != darkenEnabled) {
@@ -3943,24 +3194,25 @@ public final class XposedInit extends XposedModule {
     }
 
     private synchronized void ensureModuleSettingsObserver(Context context) {
-        if (moduleSettingsObserver != null || context == null) return;
-        Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-        moduleSettingsObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        if (moduleSettingsObserver != null) return;
+        Context app = context.getApplicationContext();
+        Context appContext = app != null ? app : context;
+        settingsContext = appContext;
+        ContentObserver observer = new ContentObserver(mainHandler) {
             @Override public void onChange(boolean selfChange) {
-                if (asyncSystemUiSettings) systemUiSettings.invalidate();
-                else refreshSettings(appContext, null);
+                settingsReader.invalidate();
             }
         };
-        appContext.getContentResolver().registerContentObserver(
-                ModuleSettings.URI, false, moduleSettingsObserver);
+        appContext.getContentResolver().registerContentObserver(ModuleSettings.URI, false, observer);
+        moduleSettingsObserver = observer;
         appContext.registerComponentCallbacks(new android.content.ComponentCallbacks() {
             private int nightMode = appContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             @Override public void onConfigurationChanged(Configuration configuration) {
                 int next = configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK;
                 if (next == nightMode) return;
                 nightMode = next;
-                new Handler(Looper.getMainLooper()).post(() -> {
-                    moduleSettingsObserver.onChange(false);
+                mainHandler.post(() -> {
+                    settingsReader.invalidate();
                     refreshLightBackgroundOpacity();
                     if (activeControlCenterForegroundHooks != null) activeControlCenterForegroundHooks.refresh();
                 });
@@ -3969,432 +3221,170 @@ public final class XposedInit extends XposedModule {
         });
     }
 
-    private synchronized void loadSettingsNow(Context context, Cursor snapshot) {
-        backgroundThemeContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-        ensureModuleSettingsObserver(context);
-        if (settingsLoaded) return;
-        try (Cursor cursor = snapshot != null ? snapshot
-                : context.getContentResolver().query(ModuleSettings.URI, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                hiddenStatusIcons.clear();
-                for (String key : ModuleSettings.HIDE_STATUS_ICON_KEYS) {
-                    int column = cursor.getColumnIndex(key);
-                    if (column >= 0 && cursor.getInt(column) != 0) hiddenStatusIcons.add(key);
-                }
-                scaleEnabled = cursor.getInt(0) != 0;
-                lightEnabled = cursor.getInt(1) != 0;
-                int tileBrightnessEnabledColumn = cursor.getColumnIndex(ModuleSettings.TILE_FOREGROUND_BRIGHTNESS_ENABLED);
-                tileForegroundBrightnessEnabled = tileBrightnessEnabledColumn >= 0 && cursor.getInt(tileBrightnessEnabledColumn) != 0;
-                int tileBrightnessColumn = cursor.getColumnIndex(ModuleSettings.TILE_FOREGROUND_BRIGHTNESS);
-                tileForegroundBrightnessPercent = ModuleSettings.tileForegroundBrightness(tileBrightnessColumn < 0
-                        ? ModuleSettings.TILE_FOREGROUND_BRIGHTNESS_DEFAULT : cursor.getInt(tileBrightnessColumn));
-                int tileCornersColumn = cursor.getColumnIndex(ModuleSettings.TILE_CORNERS);
-                tileCornersEnabled = tileCornersColumn >= 0 && cursor.getInt(tileCornersColumn) != 0;
-                int tileCornerPercentColumn = cursor.getColumnIndex(ModuleSettings.TILE_CORNER_PERCENT);
-                tileCornerPercent = tileCornerPercentColumn < 0 ? ModuleSettings.TILE_CORNER_PERCENT_DEFAULT
-                        : Math.max(ModuleSettings.TILE_CORNER_PERCENT_MIN, Math.min(ModuleSettings.TILE_CORNER_PERCENT_MAX, cursor.getInt(tileCornerPercentColumn)));
-                int tileColorColumn = cursor.getColumnIndex(ModuleSettings.TILE_BACKGROUND_COLOR);
-                tileBackgroundColorEnabled = tileColorColumn >= 0 && cursor.getInt(tileColorColumn) != 0;
-                int tileSaturationColumn = cursor.getColumnIndex(ModuleSettings.TILE_BACKGROUND_SATURATION);
-                tileBackgroundSaturation = tileSaturationColumn < 0 ? ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT
-                        : Math.max(ModuleSettings.TILE_BACKGROUND_SATURATION_MIN,
-                                Math.min(ModuleSettings.TILE_BACKGROUND_SATURATION_MAX, cursor.getInt(tileSaturationColumn)));
-                int notificationContourColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_CONTOUR);
-                int notificationColorColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_BACKGROUND_COLOR);
-                notificationBackgroundColorEnabled = notificationColorColumn >= 0 && cursor.getInt(notificationColorColumn) != 0;
-                int notificationSaturationColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_BACKGROUND_SATURATION);
-                notificationBackgroundSaturation = notificationSaturationColumn < 0 ? ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT
-                        : Math.max(ModuleSettings.TILE_BACKGROUND_SATURATION_MIN,
-                                Math.min(ModuleSettings.TILE_BACKGROUND_SATURATION_MAX, cursor.getInt(notificationSaturationColumn)));
-                notificationContourEnabled = notificationContourColumn >= 0 && cursor.getInt(notificationContourColumn) != 0;
-                int backArrowColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_ARROW);
-                backGestureArrowEnabled = backArrowColumn >= 0 && cursor.getInt(backArrowColumn) != 0;
-                int backDarkColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_DARK_BACKGROUND);
-                backGestureDarkBackgroundEnabled = backDarkColumn < 0 || cursor.getInt(backDarkColumn) != 0;
-                int backDarkOpacityColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_DARK_OPACITY);
-                backGestureDarkOpacity = ModuleSettings.backGestureDarkOpacity(backDarkOpacityColumn < 0
-                        ? ModuleSettings.BACK_GESTURE_DARK_OPACITY_DEFAULT : cursor.getInt(backDarkOpacityColumn));
-                int backImeColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_BLOCK_IME);
-                backGestureBlockIme = backImeColumn >= 0 && cursor.getInt(backImeColumn) != 0;
-                int backSmartColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_REMOVE_SMART);
-                backGestureRemoveSmart = backSmartColumn < 0 || cursor.getInt(backSmartColumn) != 0;
-                int backWidthColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_WIDTH_ENABLED);
-                backGestureWidthEnabled = backWidthColumn >= 0 && cursor.getInt(backWidthColumn) != 0;
-                int backDpColumn = cursor.getColumnIndex(ModuleSettings.BACK_GESTURE_WIDTH_DP);
-                backGestureWidthDp = backDpColumn < 0 ? ModuleSettings.BACK_GESTURE_WIDTH_DEFAULT
-                        : Math.max(0, cursor.getInt(backDpColumn));
-                int mbackColumn = cursor.getColumnIndex(ModuleSettings.MBACK_SYSTEM_TIMEOUT);
-                int gestureBarColumn=cursor.getColumnIndex(ModuleSettings.GESTURE_BAR_WIDTH_ENABLED);
-                gestureBarWidthEnabled=gestureBarColumn<0 || cursor.getInt(gestureBarColumn)!=0;
-                int gestureBarDpColumn=cursor.getColumnIndex(ModuleSettings.GESTURE_BAR_WIDTH_DP);
-                gestureBarWidthDp=ModuleSettings.gestureBarWidth(gestureBarDpColumn<0?
-                        ModuleSettings.GESTURE_BAR_WIDTH_DEFAULT:cursor.getInt(gestureBarDpColumn));
-                mbackSystemTimeoutEnabled = mbackColumn >= 0 && cursor.getInt(mbackColumn) != 0;
-                int mbackAssistantColumn = cursor.getColumnIndex(ModuleSettings.MBACK_MISSING_ASSISTANT_HOME);
-                mbackMissingAssistantHomeEnabled = mbackAssistantColumn >= 0 && cursor.getInt(mbackAssistantColumn) != 0;
-                int contourColumn = cursor.getColumnIndex(ModuleSettings.TILES_CONTOUR);
-                colorOsContourEnabled = contourColumn >= 0 && cursor.getInt(contourColumn) != 0;
-                int liquidGlassColumn = cursor.getColumnIndex(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS);
-                experimentalLiquidGlassEnabled = liquidGlassColumn >= 0 && cursor.getInt(liquidGlassColumn) != 0;
-                int notifLiquidGlassColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS);
-                notificationLiquidGlassEnabled = notifLiquidGlassColumn >= 0 && cursor.getInt(notifLiquidGlassColumn) != 0;
-                ContourInnerLight.setControlCenterLiquidGlass(experimentalLiquidGlassEnabled);
-                ContourInnerLight.setNotificationLiquidGlass(notificationLiquidGlassEnabled);
-                int lightOpacityColumn = cursor.getColumnIndex(ModuleSettings.LIGHT_OPACITY);
-                lightBackgroundOpacity = lightOpacityColumn < 0 ? ModuleSettings.LIGHT_OPACITY_DEFAULT
-                        : Math.max(0, Math.min(ModuleSettings.LIGHT_OPACITY_MAX, cursor.getInt(lightOpacityColumn)));
-                int darkenColumn = cursor.getColumnIndex(ModuleSettings.DARKEN);
-                darkenEnabled = darkenColumn >= 0 && cursor.getInt(darkenColumn) != 0;
-                int wifiActivityColumn = cursor.getColumnIndex(ModuleSettings.WIFI_ACTIVITY);
-                wifiActivityEnabled = wifiActivityColumn >= 0 && cursor.getInt(wifiActivityColumn) != 0;
-                int wifiVersionColumn = cursor.getColumnIndex(ModuleSettings.WIFI_VERSION);
-                wifiVersionEnabled = wifiVersionColumn >= 0 && cursor.getInt(wifiVersionColumn) != 0;
-                int iconStyleColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_ICON_STYLE);
-                statusBarIconStyle = iconStyleColumn < 0 ? 0 : StatusBarIconStyle.clamp(cursor.getInt(iconStyleColumn));
-                int orderColumn = cursor.getColumnIndex(ModuleSettings.NETWORK_ICON_ORDER);
-                networkIconOrder = orderColumn < 0 ? 0 : Math.max(0, Math.min(2, cursor.getInt(orderColumn)));
-                int activeColumn = cursor.getColumnIndex(ModuleSettings.WHITE_ACTIVE);
-                int styleColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_STYLE);
-                controlCenterStyle = styleColumn >= 0 ? Math.max(0, Math.min(2, cursor.getInt(styleColumn)))
-                        : activeColumn >= 0 && cursor.getInt(activeColumn) != 0 ? 1 : 0;
-                whiteActiveEnabled = controlCenterStyle != 0;
-                int activeColorColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_ACTIVE_COLOR);
-                customActiveColor = activeColorColumn >= 0 ? cursor.getInt(activeColorColumn)
-                        : ModuleSettings.CONTROL_CENTER_ACTIVE_COLOR_DEFAULT;
-                int opacityColumn = cursor.getColumnIndex(ModuleSettings.WHITE_ACTIVE_OPACITY);
-                whiteActiveOpacity = opacityColumn < 0 ? ModuleSettings.RADIANT_ACTIVE_OPACITY : Math.max(50, Math.min(100, cursor.getInt(opacityColumn)));
-                int sliderCornersColumn = cursor.getColumnIndex(ModuleSettings.SLIDER_ACTIVE_CORNERS);
-                sliderActiveCornersEnabled = sliderCornersColumn >= 0 && cursor.getInt(sliderCornersColumn) != 0;
-                int recentsCornerColumn = cursor.getColumnIndex(ModuleSettings.RECENTS_CORNER_ENABLED);
-                recentsCornerEnabled = recentsCornerColumn >= 0 && cursor.getInt(recentsCornerColumn) != 0;
-                int recentsCornerDpColumn = cursor.getColumnIndex(ModuleSettings.RECENTS_CORNER_DP);
-                recentsCornerDp = recentsCornerDpColumn < 0 ? RecentsCornerGeometry.MIN_DP
-                        : RecentsCornerGeometry.clamp(cursor.getInt(recentsCornerDpColumn));
-                int stackedRecentsColumn = cursor.getColumnIndex(ModuleSettings.STACKED_RECENTS);
-                stackedRecentsEnabled = stackedRecentsColumn >= 0 && cursor.getInt(stackedRecentsColumn) != 0;
-                int recentsScrollTapInterruptColumn = cursor.getColumnIndex(ModuleSettings.RECENTS_SCROLL_TAP_INTERRUPT);
-                recentsScrollTapInterruptEnabled = recentsScrollTapInterruptColumn >= 0 && cursor.getInt(recentsScrollTapInterruptColumn) != 0;
-
-                int recentsHideColumn = cursor.getColumnIndex(ModuleSettings.RECENTS_HIDE_NOT_RUNNING);
-                recentsHideNotRunningEnabled = recentsHideColumn >= 0 && cursor.getInt(recentsHideColumn) != 0;
-                int recentsKillColumn = cursor.getColumnIndex(ModuleSettings.RECENTS_SWIPE_UP_KILL);
-                recentsSwipeUpKillEnabled = recentsKillColumn >= 0 && cursor.getInt(recentsKillColumn) != 0;
-                int headsUpWidthColumn = cursor.getColumnIndex(ModuleSettings.HEADS_UP_WIDTH);
-                int combinedWidthColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_NOTIFICATION_WIDTH);
-                combinedNotificationWidthEnabled = combinedWidthColumn >= 0 && cursor.getInt(combinedWidthColumn) != 0;
-                headsUpWidthEnabled = headsUpWidthColumn >= 0 && cursor.getInt(headsUpWidthColumn) != 0;
-                int notificationLightColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_LIGHT);
-                boolean legacyNotificationLightEnabled = notificationLightColumn >= 0 && cursor.getInt(notificationLightColumn) != 0;
-                int notificationLightEnabledColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED);
-                int notificationDarkEnabledColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED);
-                notificationLightEnabled = notificationLightEnabledColumn < 0 ? legacyNotificationLightEnabled
-                        : cursor.getInt(notificationLightEnabledColumn) != 0;
-                notificationDarkEnabled = notificationDarkEnabledColumn < 0 ? legacyNotificationLightEnabled
-                        : cursor.getInt(notificationDarkEnabledColumn) != 0;
-                int notificationLightOpacityColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_LIGHT_OPACITY);
-                int legacyNotificationOpacity = notificationLightOpacityColumn < 0 ? ModuleSettings.LIGHT_OPACITY_DEFAULT
-                        : cursor.getInt(notificationLightOpacityColumn);
-                int notificationLightModeColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT);
-                int notificationDarkModeColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK);
-                notificationLightOpacity = notificationLightModeColumn < 0 ? LightBackgroundOpacity.effective(legacyNotificationOpacity, false)
-                        : NotificationBackgroundOpacity.clamp(cursor.getInt(notificationLightModeColumn));
-                notificationDarkOpacity = notificationDarkModeColumn < 0 ? LightBackgroundOpacity.effective(legacyNotificationOpacity, true)
-                        : NotificationBackgroundOpacity.clamp(cursor.getInt(notificationDarkModeColumn));
-                int notificationCustomCornersColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_CUSTOM_CORNERS);
-                int notificationReadLayerFixColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_READ_LAYER_FIX);
-                notificationReadLayerFixEnabled = notificationReadLayerFixColumn >= 0 && cursor.getInt(notificationReadLayerFixColumn) != 0;
-                notificationCustomCornersEnabled = notificationCustomCornersColumn >= 0 && cursor.getInt(notificationCustomCornersColumn) != 0;
-                int notificationCornerPercentColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_CORNER_PERCENT);
-                notificationCornerPercent = notificationCornerPercentColumn < 0 ? ModuleSettings.TILE_CORNER_PERCENT_DEFAULT
-                        : Math.max(ModuleSettings.TILE_CORNER_PERCENT_MIN, Math.min(ModuleSettings.TILE_CORNER_PERCENT_MAX, cursor.getInt(notificationCornerPercentColumn)));
-                int nativeExpansionColumn = cursor.getColumnIndex(ModuleSettings.NATIVE_NOTIFICATION_EXPANSION);
-                nativeNotificationExpansionEnabled = nativeExpansionColumn >= 0 && cursor.getInt(nativeExpansionColumn) != 0;
-                int originalIconsColumn = cursor.getColumnIndex(ModuleSettings.ORIGINAL_NOTIFICATION_ICONS);
-                originalNotificationIconsEnabled = originalIconsColumn >= 0 && cursor.getInt(originalIconsColumn) != 0;
-                int actionColorsColumn = cursor.getColumnIndex(ModuleSettings.MONOCHROME_NOTIFICATION_ACTIONS);
-                monochromeNotificationActionsEnabled = actionColorsColumn >= 0 && cursor.getInt(actionColorsColumn) != 0;
-                int suggestionsColumn = cursor.getColumnIndex(ModuleSettings.DISABLE_GOOGLE_NOTIFICATION_SUGGESTIONS);
-                disableGoogleNotificationSuggestionsEnabled = suggestionsColumn >= 0 && cursor.getInt(suggestionsColumn) != 0;
-                int collapsedHeightColumn = cursor.getColumnIndex(ModuleSettings.RESTORE_COLLAPSED_CARD_HEIGHT);
-                restoreCollapsedCardHeightEnabled = collapsedHeightColumn >= 0 && cursor.getInt(collapsedHeightColumn) != 0;
-                int collapsedTileRowColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_COLLAPSED_TILE_ROW);
-                combinedCollapsedTileRowEnabled = collapsedTileRowColumn >= 0 && cursor.getInt(collapsedTileRowColumn) != 0;
-                int noiseColumn=cursor.getColumnIndex(ModuleSettings.EARPHONE_NOISE_CONTROL);
-                earphoneNoiseControlEnabled=noiseColumn>=0&&cursor.getInt(noiseColumn)!=0;
-                int melodyColumn=cursor.getColumnIndex(ModuleSettings.HEYMELODY_NOISE_CONTROL);
-                heyMelodyNoiseControlEnabled=melodyColumn>=0&&cursor.getInt(melodyColumn)!=0;
-                int brightnessAutoToggleColumn = cursor.getColumnIndex(ModuleSettings.BRIGHTNESS_ICON_AUTO_TOGGLE);
-                brightnessIconAutoToggleEnabled = brightnessAutoToggleColumn >= 0 && cursor.getInt(brightnessAutoToggleColumn) != 0;
-                int trueToneModeColumn = cursor.getColumnIndex(ModuleSettings.TRUE_TONE_MODE);
-                if (trueToneModeColumn >= 0) {
-                    trueToneMode = Math.max(ModuleSettings.TRUE_TONE_OFF,
-                            Math.min(ModuleSettings.TRUE_TONE_SENSOR, cursor.getInt(trueToneModeColumn)));
-                } else {
-                    int pseudoTrueToneColumn = cursor.getColumnIndex(ModuleSettings.PSEUDO_TRUE_TONE);
-                    trueToneMode = (pseudoTrueToneColumn >= 0 && cursor.getInt(pseudoTrueToneColumn) != 0)
-                            ? ModuleSettings.TRUE_TONE_BRIGHTNESS
-                            : ModuleSettings.TRUE_TONE_OFF;
-                }
-                int volumeStepsColumn = cursor.getColumnIndex(ModuleSettings.VOLUME_FIRST_FOUR);
-                volumeFirstFourMode = volumeStepsColumn < 0 ? 0 : Math.max(0, Math.min(2, cursor.getInt(volumeStepsColumn)));
-                int aodMovementColumn = cursor.getColumnIndex(ModuleSettings.LIMIT_AOD_MOVEMENT);
-                limitAodMovementEnabled = aodMovementColumn >= 0 && cursor.getInt(aodMovementColumn) != 0;
-                int aodMovementRangeColumn = cursor.getColumnIndex(ModuleSettings.LIMIT_AOD_MOVEMENT_RANGE_DP);
-                limitAodMovementRangeDp = aodMovementRangeColumn < 0
-                        ? ModuleSettings.LIMIT_AOD_MOVEMENT_RANGE_DEFAULT
-                        : ModuleSettings.limitAodMovementRangeDp(cursor.getInt(aodMovementRangeColumn));
-                int lockDateSinkCol = cursor.getColumnIndex(ModuleSettings.LOCK_DATE_SINK_ENABLED);
-                lockDateSinkEnabled = lockDateSinkCol >= 0 && cursor.getInt(lockDateSinkCol) != 0;
-                int lockDateSinkDpCol = cursor.getColumnIndex(ModuleSettings.LOCK_DATE_SINK_DP);
-                lockDateSinkDp = lockDateSinkDpCol < 0
-                        ? ModuleSettings.LOCK_DATE_SINK_DEFAULT
-                        : ModuleSettings.lockDateSinkDp(cursor.getInt(lockDateSinkDpCol));
-                int lockDateSizeCol = cursor.getColumnIndex(ModuleSettings.LOCK_DATE_TEXT_SIZE_ENABLED);
-                lockDateTextSizeEnabled = lockDateSizeCol >= 0 && cursor.getInt(lockDateSizeCol) != 0;
-                int lockDateSizeSpCol = cursor.getColumnIndex(ModuleSettings.LOCK_DATE_TEXT_SIZE_SP);
-                lockDateTextSizeSp = lockDateSizeSpCol < 0
-                        ? ModuleSettings.LOCK_DATE_TEXT_SIZE_DEFAULT
-                        : ModuleSettings.lockDateTextSizeSp(cursor.getInt(lockDateSizeSpCol));
-                int lockDateWeatherCol = cursor.getColumnIndex(ModuleSettings.LOCK_DATE_WEATHER);
-                lockDateWeatherEnabled = lockDateWeatherCol >= 0 && cursor.getInt(lockDateWeatherCol) != 0;
-                int lockFontColumn = cursor.getColumnIndex(ModuleSettings.LOCK_CLOCK_FONT);
-                lockClockFont = lockFontColumn < 0 ? 0 : Math.max(0, Math.min(ModuleSettings.CLOCK_FONT_NAMES.length - 1, cursor.getInt(lockFontColumn)));
-                int aodFontColumn = cursor.getColumnIndex(ModuleSettings.AOD_CLOCK_FONT);
-                aodClockFont = aodFontColumn < 0 ? 0 : Math.max(0, Math.min(ModuleSettings.CLOCK_FONT_NAMES.length - 1, cursor.getInt(aodFontColumn)));
-                int statusFontColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CLOCK_FONT);
-                int tickerDisplayColumn = cursor.getColumnIndex(ModuleSettings.TICKER_DISPLAY_MODE);
-                tickerDisplayMode = tickerDisplayColumn < 0 ? 0 : Math.max(0, Math.min(2, cursor.getInt(tickerDisplayColumn)));
-                int tickerLeftColumn = cursor.getColumnIndex(ModuleSettings.TICKER_LEFT_OF_CUTOUT);
-                tickerLeftOfCutout = tickerLeftColumn >= 0 && cursor.getInt(tickerLeftColumn) != 0;
-                int tickerLyricColumn = cursor.getColumnIndex(ModuleSettings.TICKER_LYRIC_AVOID);
-                tickerLyricAvoid = tickerLyricColumn >= 0 && cursor.getInt(tickerLyricColumn) != 0;
-                int lyricIconColumn = cursor.getColumnIndex(ModuleSettings.HIDE_STATUS_BAR_LYRIC_ICON);
-                hideStatusBarLyricIcon = lyricIconColumn >= 0 && cursor.getInt(lyricIconColumn) != 0;
-                int lyricAvoidColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_LYRIC_AVOID);
-                statusBarLyricAvoidEnabled = lyricAvoidColumn < 0 ? ModuleSettings.STATUS_BAR_LYRIC_AVOID_DEFAULT : cursor.getInt(lyricAvoidColumn) != 0;
-                int chargingInfoColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CHARGING_INFO);
-                statusBarChargingInfoMode = chargingInfoColumn < 0 ? ModuleSettings.STATUS_BAR_CHARGING_INFO_DEFAULT : Math.max(0, Math.min(ChargingInfo.POWER_PROTOCOL, cursor.getInt(chargingInfoColumn)));
-                statusBarClockFont = statusFontColumn < 0 ? 0 : Math.max(0, Math.min(ModuleSettings.CLOCK_FONT_NAMES.length - 1, cursor.getInt(statusFontColumn)));
-                int controlCenterFontColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_CLOCK_FONT);
-                controlCenterClockFont = controlCenterFontColumn < 0 ? 0 : Math.max(0, Math.min(ModuleSettings.CLOCK_FONT_NAMES.length - 1, cursor.getInt(controlCenterFontColumn)));
-                int lockMonospaceColumn = cursor.getColumnIndex(ModuleSettings.LOCK_CLOCK_MONOSPACE);
-                lockClockMonospace = lockMonospaceColumn >= 0 && cursor.getInt(lockMonospaceColumn) != 0;
-                int aodMonospaceColumn = cursor.getColumnIndex(ModuleSettings.AOD_CLOCK_MONOSPACE);
-                aodClockMonospace = aodMonospaceColumn >= 0 && cursor.getInt(aodMonospaceColumn) != 0;
-                int statusMonospaceColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CLOCK_MONOSPACE);
-                statusBarClockMonospace = statusMonospaceColumn >= 0 && cursor.getInt(statusMonospaceColumn) != 0;
-                int controlCenterMonospaceColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_CLOCK_MONOSPACE);
-                controlCenterClockMonospace = controlCenterMonospaceColumn >= 0 && cursor.getInt(controlCenterMonospaceColumn) != 0;
-                int fontWeightColumn = cursor.getColumnIndex(ModuleSettings.CLOCK_FONT_WEIGHT);
-                clockFontWeight = fontWeightColumn < 0 ? 0 : cursor.getInt(fontWeightColumn);
-                int statusFontWeightColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CLOCK_WEIGHT);
-                statusBarClockWeight = statusFontWeightColumn < 0 ? 0 : cursor.getInt(statusFontWeightColumn);
-                int controlCenterFontWeightColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_CLOCK_WEIGHT);
-                controlCenterClockWeight = controlCenterFontWeightColumn < 0 ? 0 : cursor.getInt(controlCenterFontWeightColumn);
-                int singleLineColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_SINGLE_LINE);
-                controlCenterSingleLineEnabled = singleLineColumn >= 0 && cursor.getInt(singleLineColumn) != 0;
-                int singleLineSizeColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE);
-                controlCenterSingleLineSize = singleLineSizeColumn < 0 ? ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_DEFAULT
-                        : Math.max(ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_MIN, Math.min(ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_MAX, cursor.getInt(singleLineSizeColumn)));
-                int controlCenterDateUpColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP);
-                controlCenterClockDateUpEnabled = controlCenterDateUpColumn >= 0 && cursor.getInt(controlCenterDateUpColumn) != 0;
-                int controlCenterDateUpDistanceColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP_DISTANCE);
-                controlCenterClockDateUpDistance = controlCenterDateUpDistanceColumn < 0 ? ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP_DISTANCE_DEFAULT
-                        : Math.max(0, Math.min(40, cursor.getInt(controlCenterDateUpDistanceColumn)));
-                int buttonBackgroundColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_BUTTON_BACKGROUND);
-                controlCenterButtonBackgroundEnabled = buttonBackgroundColumn >= 0 && cursor.getInt(buttonBackgroundColumn) != 0;
-                int buttonsUpColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_BUTTONS_UP);
-                controlCenterButtonsUpEnabled = buttonsUpColumn >= 0 && cursor.getInt(buttonsUpColumn) != 0;
-                int buttonsDistanceColumn = cursor.getColumnIndex(ModuleSettings.CONTROL_CENTER_BUTTONS_UP_DISTANCE);
-                controlCenterButtonsUpDistance = buttonsDistanceColumn < 0 ? 8
-                        : Math.max(0, Math.min(40, cursor.getInt(buttonsDistanceColumn)));
-                int lockSpacingColumn = cursor.getColumnIndex(ModuleSettings.LOCK_CLOCK_SPACING);
-                lockClockSpacing = lockSpacingColumn < 0 ? 0 : Math.max(-10, Math.min(10, cursor.getInt(lockSpacingColumn)));
-                int aodSpacingColumn = cursor.getColumnIndex(ModuleSettings.AOD_CLOCK_SPACING);
-                aodClockSpacing = aodSpacingColumn < 0 ? 0 : Math.max(-10, Math.min(10, cursor.getInt(aodSpacingColumn)));
-                int statusSpacingColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CLOCK_SPACING);
-                statusBarClockSpacing = statusSpacingColumn < 0 ? 0 : Math.max(-10, Math.min(10, cursor.getInt(statusSpacingColumn)));
-                int lockSpacingEnabledColumn = cursor.getColumnIndex(ModuleSettings.LOCK_CLOCK_SPACING_ENABLED);
-                lockClockSpacingEnabled = lockSpacingEnabledColumn >= 0 && cursor.getInt(lockSpacingEnabledColumn) != 0;
-                int aodSpacingEnabledColumn = cursor.getColumnIndex(ModuleSettings.AOD_CLOCK_SPACING_ENABLED);
-                aodClockSpacingEnabled = aodSpacingEnabledColumn >= 0 && cursor.getInt(aodSpacingEnabledColumn) != 0;
-                int statusSpacingEnabledColumn = cursor.getColumnIndex(ModuleSettings.STATUS_BAR_CLOCK_SPACING_ENABLED);
-                statusBarClockSpacingEnabled = statusSpacingEnabledColumn >= 0 && cursor.getInt(statusSpacingEnabledColumn) != 0;
-                int collapseFixColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_COLLAPSE_FIX);
-                combinedCollapseFixEnabled = collapseFixColumn >= 0 && cursor.getInt(collapseFixColumn) != 0;
-                int namesColumn = cursor.getColumnIndex(ModuleSettings.ADD_PANEL_NAMES);
-                addPanelNames = namesColumn >= 0 && cursor.getInt(namesColumn) != 0;
-                int emptyKeepOpenColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_EMPTY_SHADE_KEEP_OPEN);
-                combinedEmptyShadeKeepOpenEnabled = emptyKeepOpenColumn >= 0 && cursor.getInt(emptyKeepOpenColumn) != 0;
-                int emptyAlwaysCollapsedColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_EMPTY_SHADE_ALWAYS_COLLAPSED);
-                combinedEmptyShadeAlwaysCollapsedEnabled = emptyAlwaysCollapsedColumn >= 0 && cursor.getInt(emptyAlwaysCollapsedColumn) != 0;
-                int emptyShrinkEnabledCol = cursor.getColumnIndex(ModuleSettings.EMPTY_SHADE_SHRINK_FADE_ENABLED);
-                emptyShadeShrinkFadeEnabled = emptyShrinkEnabledCol >= 0 && cursor.getInt(emptyShrinkEnabledCol) != 0;
-                int emptyShrinkPercentCol = cursor.getColumnIndex(ModuleSettings.EMPTY_SHADE_SHRINK_FADE_PERCENT);
-                emptyShadeShrinkFadePercent = emptyShrinkPercentCol < 0
-                        ? ModuleSettings.EMPTY_SHADE_SHRINK_FADE_DEFAULT
-                        : ModuleSettings.emptyShadeShrinkFadePercent(cursor.getInt(emptyShrinkPercentCol));
-                int expandSinkEnabledCol = cursor.getColumnIndex(ModuleSettings.COMBINED_EXPAND_SINK_ENABLED);
-                combinedExpandSinkEnabled = expandSinkEnabledCol >= 0 && cursor.getInt(expandSinkEnabledCol) != 0;
-                int expandSinkDpCol = cursor.getColumnIndex(ModuleSettings.COMBINED_EXPAND_SINK_DP);
-                combinedExpandSinkDp = expandSinkDpCol < 0
-                        ? ModuleSettings.COMBINED_EXPAND_SINK_DEFAULT
-                        : ModuleSettings.combinedExpandSinkDp(cursor.getInt(expandSinkDpCol));
-                int filterSettingsColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_FILTER_SETTINGS);
-                combinedFilterSettingsEnabled = filterSettingsColumn >= 0 && cursor.getInt(filterSettingsColumn) != 0;
-                int homeIconMinimumColumn = cursor.getColumnIndex(ModuleSettings.HOME_ICON_MINIMUM_SIZE);
-                homeIconMinimumSizeEnabled = homeIconMinimumColumn >= 0 && cursor.getInt(homeIconMinimumColumn) != 0;
-                int homeIconMinimumScaleColumn = cursor.getColumnIndex(ModuleSettings.HOME_ICON_MINIMUM_SIZE_SCALE);
-                homeIconMinimumSizeScale = homeIconMinimumScaleColumn >= 0
-                        ? ModuleSettings.homeIconMinimumSizeScale(cursor.getInt(homeIconMinimumScaleColumn))
-                        : ModuleSettings.HOME_ICON_MINIMUM_SIZE_SCALE_DEFAULT;
-                int translationOriginColumn = cursor.getColumnIndex(ModuleSettings.QS_TRANSLATION_ORIGIN);
-                qsTranslationOriginEnabled = translationOriginColumn >= 0 && cursor.getInt(translationOriginColumn) != 0;
-                int secondaryColumn = cursor.getColumnIndex(ModuleSettings.SECONDARY_EXPANSION_FIX);
-                secondaryExpansionEnabled = secondaryColumn >= 0 && cursor.getInt(secondaryColumn) != 0;
-                int separateSwipeColumn = cursor.getColumnIndex(ModuleSettings.SEPARATE_SHADE_SWIPE);
-                separateShadeSwipeEnabled = separateSwipeColumn >= 0 && cursor.getInt(separateSwipeColumn) != 0;
-                int pullAnimationColumn = cursor.getColumnIndex(ModuleSettings.COMBINED_PULL_ANIMATION);
-                combinedPullAnimationEnabled = pullAnimationColumn >= 0 && cursor.getInt(pullAnimationColumn) != 0;
-                int mergeSignalColumn = cursor.getColumnIndex(ModuleSettings.MERGE_DUAL_SIGNAL);
-                mergeDualSignalEnabled = mergeSignalColumn >= 0 && cursor.getInt(mergeSignalColumn) != 0;
-                int lunarColumn = cursor.getColumnIndex(ModuleSettings.HIDE_LUNAR);
-                hideLunarEnabled = lunarColumn >= 0 && cursor.getInt(lunarColumn) != 0;
-                int carrierColumn = cursor.getColumnIndex(ModuleSettings.HIDE_CARRIER);
-                hideCarrierEnabled = carrierColumn >= 0 && cursor.getInt(carrierColumn) != 0;
-                int wifiLabelColumn = cursor.getColumnIndex(ModuleSettings.WIFI_LABEL);
-                wifiLabelEnabled = wifiLabelColumn >= 0 && cursor.getInt(wifiLabelColumn) != 0;
-                int optimizeTextColumn = cursor.getColumnIndex(ModuleSettings.OPTIMIZE_2X1_TEXT);
-                optimize2x1TextEnabled = optimizeTextColumn >= 0 && cursor.getInt(optimizeTextColumn) != 0;
-                int networkFoldColumn = cursor.getColumnIndex(ModuleSettings.NETWORK_CARD_FOLD_MODE);
-                networkCardFoldMode = networkFoldColumn < 0 ? 0 : Math.max(0, Math.min(2,cursor.getInt(networkFoldColumn)));
-                int fixMediaSwipeColumn = cursor.getColumnIndex(ModuleSettings.FIX_MEDIA_SWIPE);
-                fixMediaSwipeEnabled = fixMediaSwipeColumn >= 0 && cursor.getInt(fixMediaSwipeColumn) != 0;
-                int notificationSwipeColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_SWIPE_SEGMENTS);
-                notificationSwipeSegmentsEnabled = notificationSwipeColumn >= 0 && cursor.getInt(notificationSwipeColumn) != 0;
-                int splitNetworkCardColumn = cursor.getColumnIndex(ModuleSettings.SPLIT_NETWORK_CARD);
-                int muteSlashColumn = cursor.getColumnIndex(ModuleSettings.ANIMATED_MUTE_SLASH);
-                animatedMuteSlashEnabled = muteSlashColumn >= 0 && cursor.getInt(muteSlashColumn) != 0;
-                int splitStyleColumn = cursor.getColumnIndex(ModuleSettings.NETWORK_SPLIT_STYLE);
-                networkSplitStyle = splitStyleColumn >= 0 ? Math.max(0, Math.min(1, cursor.getInt(splitStyleColumn)))
-                        : (splitNetworkCardColumn >= 0 && cursor.getInt(splitNetworkCardColumn) != 0 ? 1 : 0);
-                splitNetworkCardEnabled = networkSplitStyle != 0;
-                int circleTilesColumn = cursor.getColumnIndex(ModuleSettings.CIRCLE_SMALL_TILES);
-                circleSmallTilesEnabled = circleTilesColumn >= 0 && cursor.getInt(circleTilesColumn) != 0;
-                int outsideSmallLabelsColumn = cursor.getColumnIndex(ModuleSettings.OUTSIDE_SMALL_TILE_LABELS);
-                outsideSmallTileLabelsEnabled = outsideSmallLabelsColumn >= 0 && cursor.getInt(outsideSmallLabelsColumn) != 0;
-                int networkTypeColumn = cursor.getColumnIndex(ModuleSettings.SEPARATE_NETWORK_TYPE);
-                separateNetworkTypeEnabled = networkTypeColumn >= 0 && cursor.getInt(networkTypeColumn) != 0;
-                int blurEnabledColumn = cursor.getColumnIndex(ModuleSettings.BLUR_ENABLED);
-                blurRadiusEnabled = blurEnabledColumn >= 0 && cursor.getInt(blurEnabledColumn) != 0;
-                int blurColumn = cursor.getColumnIndex(ModuleSettings.BLUR_RADIUS);
-                blurRadius = Math.max(0, Math.min(ModuleSettings.BLUR_MAX,
-                        blurColumn >= 0 ? cursor.getInt(blurColumn) : ModuleSettings.BLUR_DEFAULT));
-                int notifBlurEnabledColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_BLUR_ENABLED);
-                notificationBlurRadiusEnabled = notifBlurEnabledColumn >= 0 && cursor.getInt(notifBlurEnabledColumn) != 0;
-                int notifBlurColumn = cursor.getColumnIndex(ModuleSettings.NOTIFICATION_BLUR_RADIUS);
-                notificationBlurRadius = Math.max(0, Math.min(ModuleSettings.BLUR_MAX,
-                        notifBlurColumn >= 0 ? cursor.getInt(notifBlurColumn) : ModuleSettings.NOTIFICATION_BLUR_DEFAULT));
-                int backgroundScaleEnabledColumn = cursor.getColumnIndex(ModuleSettings.BACKGROUND_SCALE_ENABLED);
-                backgroundScaleEnabled = backgroundScaleEnabledColumn >= 0 && cursor.getInt(backgroundScaleEnabledColumn) != 0;
-                int backgroundScaleColumn = cursor.getColumnIndex(ModuleSettings.BACKGROUND_SCALE);
-                backgroundScale = Math.max(0, Math.min(ModuleSettings.BACKGROUND_SCALE_MAX,
-                        backgroundScaleColumn >= 0 ? cursor.getInt(backgroundScaleColumn) : ModuleSettings.BACKGROUND_SCALE_DEFAULT));
-                int wallpaperFixColumn = cursor.getColumnIndex(ModuleSettings.WALLPAPER_STARTUP_FIX);
-                wallpaperStartupFixEnabled = wallpaperFixColumn >= 0 && cursor.getInt(wallpaperFixColumn) != 0;
-                int hiddenColumn = cursor.getColumnIndex(ModuleSettings.HIDDEN_LAUNCHER_APPS);
-                Set<String> hidden = new java.util.HashSet<>();
-                if (hiddenColumn >= 0 && cursor.getString(hiddenColumn) != null) {
-                    for (String pkg : cursor.getString(hiddenColumn).split("\n")) {
-                        if (!pkg.isEmpty()) hidden.add(pkg);
-                    }
-                }
-                hiddenLauncherPackages = Collections.unmodifiableSet(hidden);
-                int fullyHiddenEnabledCol = cursor.getColumnIndex(ModuleSettings.FULLY_HIDDEN_APPS_ENABLED);
-                int fullyHiddenCol = cursor.getColumnIndex(ModuleSettings.FULLY_HIDDEN_APP_COMPONENTS);
-                Set<ComponentName> fullyHidden = new java.util.HashSet<>();
-                if (fullyHiddenEnabledCol >= 0 && cursor.getInt(fullyHiddenEnabledCol) != 0
-                        && fullyHiddenCol >= 0 && cursor.getString(fullyHiddenCol) != null) {
-                    for (String line : cursor.getString(fullyHiddenCol).split("\n")) {
-                        if (line.isEmpty()) continue;
-                        ComponentName cn = ComponentName.unflattenFromString(line);
-                        if (cn != null) fullyHidden.add(cn);
-                    }
-                }
-                fullyHiddenLauncherComponents = Collections.unmodifiableSet(fullyHidden);
-                int folderPagingColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_PAGING);
-                folderPagingEnabled = folderPagingColumn >= 0 && cursor.getInt(folderPagingColumn) != 0;
-                int folderCenterColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_CENTER);
-                folderCenterEnabled = folderCenterColumn >= 0 && cursor.getInt(folderCenterColumn) != 0;
-                int folderCloseTargetColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_CLOSE_TARGET);
-                folderCloseTargetEnabled = folderCloseTargetColumn >= 0 && cursor.getInt(folderCloseTargetColumn) != 0;
-                int iconEditColumn = cursor.getColumnIndex(ModuleSettings.EDIT_APP_ICON_NAME);
-                editAppIconNameEnabled = iconEditColumn >= 0 && cursor.getInt(iconEditColumn) != 0;
-                int hideMenuColumn = cursor.getColumnIndex(ModuleSettings.LAUNCHER_HIDE_APP_MENU);
-                launcherHideAppMenuEnabled = hideMenuColumn >= 0 && cursor.getInt(hideMenuColumn) != 0;
-                int spreadHiddenColumn = cursor.getColumnIndex(ModuleSettings.LAUNCHER_SPREAD_HIDDEN_APPS);
-                launcherSpreadHiddenAppsEnabled = spreadHiddenColumn >= 0 && cursor.getInt(spreadHiddenColumn) != 0;
-                int lockWidgetColumn = cursor.getColumnIndex(ModuleSettings.LOCK_WIDGET_STARTUP_FIX);
-                lockWidgetStartupFixEnabled = lockWidgetColumn >= 0 && cursor.getInt(lockWidgetColumn) != 0;
-                int lockLongPressColumn = cursor.getColumnIndex(ModuleSettings.BLOCK_LOCKSCREEN_LONG_PRESS_EDIT);
-                blockLockscreenLongPressEditEnabled = lockLongPressColumn >= 0 && cursor.getInt(lockLongPressColumn) != 0;
-                int fixPackColumn = cursor.getColumnIndex(ModuleSettings.FIX_ICON_PACK_PREVIEW);
-                fixIconPackPreview = fixPackColumn < 0 || cursor.getInt(fixPackColumn) != 0;
-                int iconContourColumn = cursor.getColumnIndex(ModuleSettings.ICON_CONTOUR);
-                iconContourEnabled = iconContourColumn >= 0 && cursor.getInt(iconContourColumn) != 0;
-                int folderMenuAlignmentColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_MENU_ALIGNMENT);
-                folderMenuAlignmentEnabled = folderMenuAlignmentColumn >= 0 && cursor.getInt(folderMenuAlignmentColumn) != 0;
-                int widgetContourColumn = cursor.getColumnIndex(ModuleSettings.WIDGET_CONTOUR);
-                widgetContourEnabled = widgetContourColumn >= 0 && cursor.getInt(widgetContourColumn) != 0;
-                int menuContourColumn = cursor.getColumnIndex(ModuleSettings.MENU_CONTOUR);
-                menuContourEnabled = menuContourColumn >= 0 && cursor.getInt(menuContourColumn) != 0;
-                int folderColorColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_RESTORE_COLOR);
-                folderRestoreColorEnabled = folderColorColumn >= 0 && cursor.getInt(folderColorColumn) != 0;
-                int folderRadiusEnabledColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_RADIUS_ENABLED);
-                folderRadiusEnabled = folderRadiusEnabledColumn >= 0 && cursor.getInt(folderRadiusEnabledColumn) != 0;
-                int folderRadiusColumn = cursor.getColumnIndex(ModuleSettings.FOLDER_RADIUS);
-                folderRadiusDp = folderRadiusColumn < 0 ? ModuleSettings.FOLDER_RADIUS_DEFAULT
-                        : Math.max(0, Math.min(ModuleSettings.FOLDER_RADIUS_MAX, cursor.getInt(folderRadiusColumn)));
-                int launcherIconLabelGapEnabledColumn = cursor.getColumnIndex(ModuleSettings.LAUNCHER_ICON_LABEL_GAP_ENABLED);
-                launcherIconLabelGapEnabled = launcherIconLabelGapEnabledColumn >= 0
-                        && cursor.getInt(launcherIconLabelGapEnabledColumn) != 0;
-                int launcherIconLabelGapDpColumn = cursor.getColumnIndex(ModuleSettings.LAUNCHER_ICON_LABEL_GAP_DP);
-                launcherIconLabelGapDp = launcherIconLabelGapDpColumn < 0 ? ModuleSettings.LAUNCHER_ICON_LABEL_GAP_DEFAULT
-                        : ModuleSettings.launcherIconLabelGapDp(cursor.getInt(launcherIconLabelGapDpColumn));
-                settingsLoaded = true;
-                if (activePseudoTrueToneHooks != null && backgroundThemeContext != null) {
-                    activePseudoTrueToneHooks.attachContext(backgroundThemeContext);
-                }
-                log(Log.INFO, "FlymeMod", "Control center settings loaded: scale=" + scaleEnabled
-                        + ", light=" + lightEnabled + ", darken=" + darkenEnabled
-                        + ", headsUpWidth=" + headsUpWidthEnabled + ", whiteActive=" + whiteActiveEnabled + ", notificationCorners=" + notificationCustomCornersEnabled
-                        + ", originalNotificationIcons=" + originalNotificationIconsEnabled
-                        + ", statusBarChargingInfo=" + statusBarChargingInfoMode
-                        + ", monochromeNotificationActions=" + monochromeNotificationActionsEnabled
-                        + ", volumeFirstFour=" + volumeFirstFourMode
-                        + ", earphoneNoiseControl=" + earphoneNoiseControlEnabled
-                        + ", heyMelodyNoiseControl=" + heyMelodyNoiseControlEnabled
-                        + ", brightnessIconAutoToggle=" + brightnessIconAutoToggleEnabled
-                        + ", limitAodMovement=" + limitAodMovementEnabled + "(" + limitAodMovementRangeDp + "dp)"
-                        + ", combinedCollapseFix=" + combinedCollapseFixEnabled
-                        + ", combinedPullAnimation=" + combinedPullAnimationEnabled
-                        + ", qsTranslationOrigin=" + qsTranslationOriginEnabled
-                        + ", restoreCollapsedCardHeight=" + restoreCollapsedCardHeightEnabled
-                        + ", combinedEmptyShadeKeepOpen=" + combinedEmptyShadeKeepOpenEnabled
-                        + ", hideLunar=" + hideLunarEnabled
-                        + ", mergeDualSignal=" + mergeDualSignalEnabled + ", separateNetworkType=" + separateNetworkTypeEnabled
-                        + ", blurRadius=" + (blurRadiusEnabled ? blurRadius : "system")
-                        + ", backgroundScale=" + (backgroundScaleEnabled ? backgroundScale : "system")
-                        + ", wallpaperStartupFix=" + wallpaperStartupFixEnabled
-                        + ", hiddenLauncherApps=" + hiddenLauncherPackages.size()
-                        + ", folderPaging=" + folderPagingEnabled + ", folderCenter=" + folderCenterEnabled);
-            }
-        } catch (Exception e) {
-                if (!settingsErrorLogged) {
-                settingsErrorLogged = true;
-                log(Log.ERROR, "FlymeMod", "Cannot read control center settings", e);
-            }
+    private void applySystemUiSettings(SettingsSnapshot snapshot) {
+        Set<String> hidden = new java.util.HashSet<>();
+        for (String key : ModuleSettings.HIDE_STATUS_ICON_KEYS) {
+            if (snapshot.enabled(key)) hidden.add(key);
         }
+        hiddenStatusIcons = hidden;
+        scaleEnabled = snapshot.enabled(ModuleSettings.SCALE);
+        lightEnabled = snapshot.enabled(ModuleSettings.LIGHT);
+        tileForegroundBrightnessEnabled = snapshot.enabled(ModuleSettings.TILE_FOREGROUND_BRIGHTNESS_ENABLED);
+        tileForegroundBrightnessPercent = ModuleSettings.tileForegroundBrightness(
+                snapshot.get(ModuleSettings.TILE_FOREGROUND_BRIGHTNESS,
+                        ModuleSettings.TILE_FOREGROUND_BRIGHTNESS_DEFAULT));
+        tileCornersEnabled = snapshot.enabled(ModuleSettings.TILE_CORNERS);
+        tileCornerPercent = snapshot.bounded(ModuleSettings.TILE_CORNER_PERCENT,
+                ModuleSettings.TILE_CORNER_PERCENT_DEFAULT,
+                ModuleSettings.TILE_CORNER_PERCENT_MIN, ModuleSettings.TILE_CORNER_PERCENT_MAX);
+        tileBackgroundColorEnabled = snapshot.enabled(ModuleSettings.TILE_BACKGROUND_COLOR);
+        tileBackgroundSaturation = snapshot.bounded(ModuleSettings.TILE_BACKGROUND_SATURATION,
+                ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT,
+                ModuleSettings.TILE_BACKGROUND_SATURATION_MIN, ModuleSettings.TILE_BACKGROUND_SATURATION_MAX);
+        notificationBackgroundColorEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_BACKGROUND_COLOR);
+        notificationBackgroundSaturation = snapshot.bounded(ModuleSettings.NOTIFICATION_BACKGROUND_SATURATION,
+                ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT,
+                ModuleSettings.TILE_BACKGROUND_SATURATION_MIN, ModuleSettings.TILE_BACKGROUND_SATURATION_MAX);
+        notificationContourEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CONTOUR);
+        colorOsContourEnabled = snapshot.enabled(ModuleSettings.TILES_CONTOUR);
+        experimentalLiquidGlassEnabled = snapshot.enabled(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS);
+        notificationLiquidGlassEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS);
+        ContourInnerLight.setControlCenterLiquidGlass(experimentalLiquidGlassEnabled);
+        ContourInnerLight.setNotificationLiquidGlass(notificationLiquidGlassEnabled);
+        lightBackgroundOpacity = snapshot.bounded(ModuleSettings.LIGHT_OPACITY,
+                ModuleSettings.LIGHT_OPACITY_DEFAULT, 0, ModuleSettings.LIGHT_OPACITY_MAX);
+        darkenEnabled = snapshot.enabled(ModuleSettings.DARKEN);
+        controlCenterStyle = snapshot.bounded(ModuleSettings.CONTROL_CENTER_STYLE,
+                snapshot.enabled(ModuleSettings.WHITE_ACTIVE) ? 1 : 0, 0, 2);
+        whiteActiveEnabled = controlCenterStyle != 0;
+        customActiveColor = snapshot.get(ModuleSettings.CONTROL_CENTER_ACTIVE_COLOR,
+                ModuleSettings.CONTROL_CENTER_ACTIVE_COLOR_DEFAULT);
+        whiteActiveOpacity = snapshot.bounded(ModuleSettings.WHITE_ACTIVE_OPACITY,
+                ModuleSettings.RADIANT_ACTIVE_OPACITY, 50, 100);
+        sliderActiveCornersEnabled = snapshot.enabled(ModuleSettings.SLIDER_ACTIVE_CORNERS);
+        combinedNotificationWidthEnabled = snapshot.enabled(ModuleSettings.COMBINED_NOTIFICATION_WIDTH);
+        headsUpWidthEnabled = snapshot.enabled(ModuleSettings.HEADS_UP_WIDTH);
+        boolean legacyNotificationLightEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT);
+        notificationLightEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED,
+                legacyNotificationLightEnabled);
+        notificationDarkEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED,
+                legacyNotificationLightEnabled);
+        int legacyNotificationOpacity = snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY,
+                ModuleSettings.LIGHT_OPACITY_DEFAULT);
+        notificationLightOpacity = NotificationBackgroundOpacity.clamp(
+                snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT,
+                        LightBackgroundOpacity.effective(legacyNotificationOpacity, false)));
+        notificationDarkOpacity = NotificationBackgroundOpacity.clamp(
+                snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK,
+                        LightBackgroundOpacity.effective(legacyNotificationOpacity, true)));
+        notificationReadLayerFixEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_READ_LAYER_FIX);
+        notificationCustomCornersEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CUSTOM_CORNERS);
+        notificationCornerPercent = snapshot.bounded(ModuleSettings.NOTIFICATION_CORNER_PERCENT,
+                ModuleSettings.TILE_CORNER_PERCENT_DEFAULT,
+                ModuleSettings.TILE_CORNER_PERCENT_MIN, ModuleSettings.TILE_CORNER_PERCENT_MAX);
+        nativeNotificationExpansionEnabled = snapshot.enabled(ModuleSettings.NATIVE_NOTIFICATION_EXPANSION);
+        originalNotificationIconsEnabled = snapshot.enabled(ModuleSettings.ORIGINAL_NOTIFICATION_ICONS);
+        monochromeNotificationActionsEnabled = snapshot.enabled(ModuleSettings.MONOCHROME_NOTIFICATION_ACTIONS);
+        disableGoogleNotificationSuggestionsEnabled = snapshot.enabled(ModuleSettings.DISABLE_GOOGLE_NOTIFICATION_SUGGESTIONS);
+        restoreCollapsedCardHeightEnabled = snapshot.enabled(ModuleSettings.RESTORE_COLLAPSED_CARD_HEIGHT);
+        combinedCollapsedTileRowEnabled = snapshot.enabled(ModuleSettings.COMBINED_COLLAPSED_TILE_ROW);
+        earphoneNoiseControlEnabled = snapshot.enabled(ModuleSettings.EARPHONE_NOISE_CONTROL);
+        heyMelodyNoiseControlEnabled = snapshot.enabled(ModuleSettings.HEYMELODY_NOISE_CONTROL);
+        brightnessIconAutoToggleEnabled = snapshot.enabled(ModuleSettings.BRIGHTNESS_ICON_AUTO_TOGGLE);
+        trueToneMode = snapshot.bounded(ModuleSettings.TRUE_TONE_MODE,
+                snapshot.enabled(ModuleSettings.PSEUDO_TRUE_TONE)
+                        ? ModuleSettings.TRUE_TONE_BRIGHTNESS : ModuleSettings.TRUE_TONE_OFF,
+                ModuleSettings.TRUE_TONE_OFF, ModuleSettings.TRUE_TONE_SENSOR);
+        volumeFirstFourMode = snapshot.bounded(ModuleSettings.VOLUME_FIRST_FOUR, 0, 0, 2);
+        hideStatusBarLyricIcon = snapshot.enabled(ModuleSettings.HIDE_STATUS_BAR_LYRIC_ICON);
+        statusBarLyricAvoidEnabled = snapshot.enabled(ModuleSettings.STATUS_BAR_LYRIC_AVOID,
+                ModuleSettings.STATUS_BAR_LYRIC_AVOID_DEFAULT);
+        statusBarClockFont = snapshot.bounded(ModuleSettings.STATUS_BAR_CLOCK_FONT,
+                0, 0, ModuleSettings.CLOCK_FONT_NAMES.length - 1);
+        controlCenterClockFont = snapshot.bounded(ModuleSettings.CONTROL_CENTER_CLOCK_FONT,
+                0, 0, ModuleSettings.CLOCK_FONT_NAMES.length - 1);
+        statusBarClockMonospace = snapshot.enabled(ModuleSettings.STATUS_BAR_CLOCK_MONOSPACE);
+        controlCenterClockMonospace = snapshot.enabled(ModuleSettings.CONTROL_CENTER_CLOCK_MONOSPACE);
+        hideLunarEnabled = snapshot.enabled(ModuleSettings.HIDE_LUNAR);
+        statusBarClockWeight = snapshot.get(ModuleSettings.STATUS_BAR_CLOCK_WEIGHT, 0);
+        controlCenterClockWeight = snapshot.get(ModuleSettings.CONTROL_CENTER_CLOCK_WEIGHT, 0);
+        controlCenterSingleLineEnabled = snapshot.enabled(ModuleSettings.CONTROL_CENTER_SINGLE_LINE);
+        controlCenterSingleLineSize = snapshot.bounded(ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE,
+                ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_DEFAULT,
+                ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_MIN, ModuleSettings.CONTROL_CENTER_SINGLE_LINE_SIZE_MAX);
+        controlCenterClockDateUpEnabled = snapshot.enabled(ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP);
+        controlCenterClockDateUpDistance = snapshot.bounded(ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP_DISTANCE,
+                ModuleSettings.CONTROL_CENTER_CLOCK_DATE_UP_DISTANCE_DEFAULT, 0, 40);
+        controlCenterButtonBackgroundEnabled = snapshot.enabled(ModuleSettings.CONTROL_CENTER_BUTTON_BACKGROUND);
+        controlCenterButtonsUpEnabled = snapshot.enabled(ModuleSettings.CONTROL_CENTER_BUTTONS_UP);
+        controlCenterButtonsUpDistance = snapshot.bounded(ModuleSettings.CONTROL_CENTER_BUTTONS_UP_DISTANCE,
+                8, 0, 40);
+        statusBarClockSpacing = snapshot.bounded(ModuleSettings.STATUS_BAR_CLOCK_SPACING, 0, -10, 10);
+        statusBarClockSpacingEnabled = snapshot.enabled(ModuleSettings.STATUS_BAR_CLOCK_SPACING_ENABLED);
+        combinedCollapseFixEnabled = snapshot.enabled(ModuleSettings.COMBINED_COLLAPSE_FIX);
+        addPanelNames = snapshot.enabled(ModuleSettings.ADD_PANEL_NAMES);
+        combinedEmptyShadeKeepOpenEnabled = snapshot.enabled(ModuleSettings.COMBINED_EMPTY_SHADE_KEEP_OPEN);
+        combinedEmptyShadeAlwaysCollapsedEnabled = snapshot.enabled(ModuleSettings.COMBINED_EMPTY_SHADE_ALWAYS_COLLAPSED);
+        emptyShadeShrinkFadeEnabled = snapshot.enabled(ModuleSettings.EMPTY_SHADE_SHRINK_FADE_ENABLED);
+        emptyShadeShrinkFadePercent = ModuleSettings.emptyShadeShrinkFadePercent(
+                snapshot.get(ModuleSettings.EMPTY_SHADE_SHRINK_FADE_PERCENT,
+                        ModuleSettings.EMPTY_SHADE_SHRINK_FADE_DEFAULT));
+        combinedExpandSinkEnabled = snapshot.enabled(ModuleSettings.COMBINED_EXPAND_SINK_ENABLED);
+        combinedExpandSinkDp = ModuleSettings.combinedExpandSinkDp(
+                snapshot.get(ModuleSettings.COMBINED_EXPAND_SINK_DP,
+                        ModuleSettings.COMBINED_EXPAND_SINK_DEFAULT));
+        combinedFilterSettingsEnabled = snapshot.enabled(ModuleSettings.COMBINED_FILTER_SETTINGS);
+        qsTranslationOriginEnabled = snapshot.enabled(ModuleSettings.QS_TRANSLATION_ORIGIN);
+        secondaryExpansionEnabled = snapshot.enabled(ModuleSettings.SECONDARY_EXPANSION_FIX);
+        separateShadeSwipeEnabled = snapshot.enabled(ModuleSettings.SEPARATE_SHADE_SWIPE);
+        combinedPullAnimationEnabled = snapshot.enabled(ModuleSettings.COMBINED_PULL_ANIMATION);
+        wifiLabelEnabled = snapshot.enabled(ModuleSettings.WIFI_LABEL);
+        optimize2x1TextEnabled = snapshot.enabled(ModuleSettings.OPTIMIZE_2X1_TEXT);
+        networkCardFoldMode = snapshot.bounded(ModuleSettings.NETWORK_CARD_FOLD_MODE, 0, 0, 2);
+        fixMediaSwipeEnabled = snapshot.enabled(ModuleSettings.FIX_MEDIA_SWIPE);
+        notificationSwipeSegmentsEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_SWIPE_SEGMENTS);
+        animatedMuteSlashEnabled = snapshot.enabled(ModuleSettings.ANIMATED_MUTE_SLASH);
+        networkSplitStyle = snapshot.bounded(ModuleSettings.NETWORK_SPLIT_STYLE,
+                snapshot.enabled(ModuleSettings.SPLIT_NETWORK_CARD) ? 1 : 0, 0, 1);
+        splitNetworkCardEnabled = networkSplitStyle != 0;
+        circleSmallTilesEnabled = snapshot.enabled(ModuleSettings.CIRCLE_SMALL_TILES);
+        outsideSmallTileLabelsEnabled = snapshot.enabled(ModuleSettings.OUTSIDE_SMALL_TILE_LABELS);
+        blurRadiusEnabled = snapshot.enabled(ModuleSettings.BLUR_ENABLED);
+        blurRadius = snapshot.bounded(ModuleSettings.BLUR_RADIUS,
+                ModuleSettings.BLUR_DEFAULT, 0, ModuleSettings.BLUR_MAX);
+        notificationBlurRadiusEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_BLUR_ENABLED);
+        notificationBlurRadius = snapshot.bounded(ModuleSettings.NOTIFICATION_BLUR_RADIUS,
+                ModuleSettings.NOTIFICATION_BLUR_DEFAULT, 0, ModuleSettings.BLUR_MAX);
+        backgroundScaleEnabled = snapshot.enabled(ModuleSettings.BACKGROUND_SCALE_ENABLED);
+        backgroundScale = snapshot.bounded(ModuleSettings.BACKGROUND_SCALE,
+                ModuleSettings.BACKGROUND_SCALE_DEFAULT, 0, ModuleSettings.BACKGROUND_SCALE_MAX);
+        wallpaperStartupFixEnabled = snapshot.enabled(ModuleSettings.WALLPAPER_STARTUP_FIX);
+        lockWidgetStartupFixEnabled = snapshot.enabled(ModuleSettings.LOCK_WIDGET_STARTUP_FIX);
+        settingsLoaded = true;
+    }
+
+    private void refreshLauncherSettings(SettingsSnapshot snapshot) {
+        folderPagingEnabled = snapshot.enabled(ModuleSettings.FOLDER_PAGING);
+        folderCenterEnabled = snapshot.enabled(ModuleSettings.FOLDER_CENTER);
+        folderCloseTargetEnabled = snapshot.enabled(ModuleSettings.FOLDER_CLOSE_TARGET);
+        editAppIconNameEnabled = snapshot.enabled(ModuleSettings.EDIT_APP_ICON_NAME);
+        launcherHideAppMenuEnabled = snapshot.enabled(ModuleSettings.LAUNCHER_HIDE_APP_MENU);
+        fixIconPackPreview = snapshot.enabled(ModuleSettings.FIX_ICON_PACK_PREVIEW);
+        iconContourEnabled = snapshot.enabled(ModuleSettings.ICON_CONTOUR);
+        folderMenuAlignmentEnabled = snapshot.enabled(ModuleSettings.FOLDER_MENU_ALIGNMENT);
+        widgetContourEnabled = snapshot.enabled(ModuleSettings.WIDGET_CONTOUR);
+        menuContourEnabled = snapshot.enabled(ModuleSettings.MENU_CONTOUR);
+        folderRestoreColorEnabled = snapshot.enabled(ModuleSettings.FOLDER_RESTORE_COLOR);
+        folderRadiusEnabled = snapshot.enabled(ModuleSettings.FOLDER_RADIUS_ENABLED);
+        folderRadiusDp = snapshot.bounded(ModuleSettings.FOLDER_RADIUS,
+                ModuleSettings.FOLDER_RADIUS_DEFAULT, 0, ModuleSettings.FOLDER_RADIUS_MAX);
+        launcherIconLabelGapEnabled = snapshot.enabled(ModuleSettings.LAUNCHER_ICON_LABEL_GAP_ENABLED);
+        launcherIconLabelGapDp = ModuleSettings.launcherIconLabelGapDp(
+                snapshot.get(ModuleSettings.LAUNCHER_ICON_LABEL_GAP_DP,
+                        ModuleSettings.LAUNCHER_ICON_LABEL_GAP_DEFAULT));
+        settingsLoaded = true;
+        if (activeLauncherIconLabelGapHooks != null) activeLauncherIconLabelGapHooks.refresh();
+        if (activeLauncherContourHooks != null) activeLauncherContourHooks.refresh();
     }
 
     private static Map<String, String> createStatusIconSettings() {
@@ -4412,17 +3402,11 @@ public final class XposedInit extends XposedModule {
         return settings;
     }
 
-    private boolean isStatusIconHidden(String key) {
-        try {
-            if (settingsLoaded) {
-                // Settings are represented in the loaded cursor-backed fields below.
-                return hiddenStatusIcons.contains(key);
-            }
-        } catch (RuntimeException ignored) { }
-        return false;
-    }
+    private volatile Set<String> hiddenStatusIcons = Collections.emptySet();
 
-    private final Set<String> hiddenStatusIcons = new java.util.HashSet<>();
+    private boolean isStatusIconHidden(String key) {
+        return hiddenStatusIcons.contains(key);
+    }
 
     private void reapplyStatusIconVisibility() {
         synchronized (requestedStatusIconVisibility) {

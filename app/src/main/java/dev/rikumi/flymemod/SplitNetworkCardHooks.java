@@ -104,7 +104,7 @@ final class SplitNetworkCardHooks {
                 .getMethod("setViewSmoothCorner", View.class, float.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         for (String method : new String[]{"setupLayout", "updateResources"}) {
             installer.hook(NETWORK, method, chain -> {
                 Object result = chain.proceed(); apply((View) chain.getThisObject()); return result;

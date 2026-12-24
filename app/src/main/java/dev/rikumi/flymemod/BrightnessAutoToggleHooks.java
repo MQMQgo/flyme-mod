@@ -161,7 +161,7 @@ final class BrightnessAutoToggleHooks {
         return null;
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimizer) {
+    void install(HookInstaller installer, Consumer<Method> deoptimizer) {
         installer.hook(SLIDER_OWNER, "initBrightnessViewComponents", chain -> {
             Object result = chain.proceed();
             View owner = (View) chain.getThisObject();

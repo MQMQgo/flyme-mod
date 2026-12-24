@@ -14,14 +14,14 @@ import java.util.function.Consumer;
 final class BackdropSnapshotCache {
     private final Map<Object, Object> snapshots = new WeakHashMap<>();
 
-    void install(ClassLoader loader, Set<Long> ownedIds, SignalHooks.Installer installer,
+    void install(ClassLoader loader, Set<Long> ownedIds, HookInstaller installer,
             Consumer<Method> deoptimize, BiConsumer<String, Throwable> log)
             throws ReflectiveOperationException {
         install(loader, ownedIds, null, installer, deoptimize, log);
     }
 
     void install(ClassLoader loader, Set<Long> ownedIds, BiConsumer<Object, Object> onSnapshot,
-            SignalHooks.Installer installer, Consumer<Method> deoptimize, BiConsumer<String, Throwable> log)
+            HookInstaller installer, Consumer<Method> deoptimize, BiConsumer<String, Throwable> log)
             throws ReflectiveOperationException {
         Class<?> drawable = loader.loadClass("com.android.internal.graphics.drawable.FlymeEffectDrawable");
         Class<?> aggregator = loader.loadClass(drawable.getName() + "$Aggregator");

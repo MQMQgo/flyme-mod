@@ -22,7 +22,7 @@ final class ReboundTimingHooks {
         return enabled ? Math.round(nativeDuration * TIME_SCALE) : nativeDuration;
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         String[] owners = {"com.flyme.systemui.controlcenter.phone.CenterController",
                 "com.flyme.systemui.qs.MzQSImpl"};
         String[] methods = {"startSpringBack", "startQsHeaderAnimator"};
@@ -47,7 +47,7 @@ final class ReboundTimingHooks {
         }, float.class);
     }
 
-    void installRowStretch(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void installRowStretch(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         // MzQSImpl.setQSTranslationY is handled exclusively by CombinedShadeAnimationHooks (with both
         // row-stretch reduction and rate limiting) so it is never short-circuited by an earlier hook.
         String name = "com.flyme.systemui.controlcenter.phone.CenterController";

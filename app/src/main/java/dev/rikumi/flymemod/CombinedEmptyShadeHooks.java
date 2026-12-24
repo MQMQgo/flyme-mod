@@ -94,7 +94,7 @@ final class CombinedEmptyShadeHooks {
         dependencyGet.setAccessible(true);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(STACK + "Controller$NotifStackControllerImpl", "setNotifStats", chain -> {
             Object panel = activePanel();
             boolean becameEmpty = panel != null && ((Number) notifCount.invoke(chain.getArg(0))).intValue() == 0

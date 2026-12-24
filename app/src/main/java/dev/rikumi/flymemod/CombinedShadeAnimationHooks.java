@@ -159,7 +159,7 @@ final class CombinedShadeAnimationHooks {
         fastTranslation.apply(target, value, animationFix.getAsBoolean());
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.flyme.systemui.qs.MzQSImpl", "setQSTranslationY", chain -> {
             Object target = chain.getThisObject();
             if (!enabled.getAsBoolean()) {

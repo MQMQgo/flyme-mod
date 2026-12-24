@@ -37,7 +37,7 @@ final class FocusModeTileHooks {
         setFocusMode = helperClass.getMethod("setFocusMode", Context.class, boolean.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.android.systemui.SystemUIApplication", "onCreate", chain -> {
             Object result = chain.proceed();
             Context context = (Context) chain.getThisObject();

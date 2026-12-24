@@ -11,7 +11,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 final class BluetoothConnectionLabelHooks {
-    static void install(ClassLoader loader, SignalHooks.Installer installer,
+    static void install(ClassLoader loader, HookInstaller installer,
             Consumer<Method> deoptimize, Consumer<Context> settings, BooleanSupplier enabled)
             throws ReflectiveOperationException {
         String controllerName = "com.android.systemui.statusbar.policy.BluetoothControllerImpl";

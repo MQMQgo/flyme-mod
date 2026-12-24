@@ -43,7 +43,7 @@ final class NotificationRemovalLayerHooks {
         summary = rowClass.getMethod("isSummaryWithChildren");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(ACTIVATABLE, "updateAppearAnimationScale", chain -> {
             View row = (View) chain.getThisObject();
             if (rowClass.isInstance(row)) {

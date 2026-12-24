@@ -24,7 +24,7 @@ final class NotificationBackgroundFadeHooks {
         liveBlurClass=loader.loadClass("com.android.internal.graphics.drawable.BackgroundBlurDrawable");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         String surface=background.getDeclaringClass().getName();
         installer.hook(surface,"updateLiveBlurAlpha",chain -> {
             View view=(View)chain.getThisObject();

@@ -30,7 +30,7 @@ final class StatusBarLyricHooks {
     StatusBarLyricHooks(Consumer<Context> settings, BooleanSupplier enabled) {
         this.settings = settings; this.enabled = enabled;
     }
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> controller = loader.loadClass("com.android.systemui.statusbar.phone.PhoneStatusBarViewController");
         var clockField = controller.getDeclaredField("clock"); clockField.setAccessible(true);

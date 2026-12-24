@@ -126,7 +126,7 @@ final class EarphoneNoiseHooks {
             return worker;
         }
     }
-    void install(SignalHooks.Installer installer,ClassLoader loader,Consumer<Method> deoptimizer) throws ReflectiveOperationException {
+    void install(HookInstaller installer,ClassLoader loader,Consumer<Method> deoptimizer) throws ReflectiveOperationException {
         installer.hook(OWNER,"changeIconResource",chain->{
             ImageView icon=(ImageView)iconField.get(chain.getThisObject());
             Object result=chain.proceed();

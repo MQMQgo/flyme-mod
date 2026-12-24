@@ -34,7 +34,7 @@ final class LauncherIconSurfaceContourHooks {
         Field result=type.getDeclaredField(name); result.setAccessible(true); return result;
     }
 
-    void install(SignalHooks.Installer installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
         installer.hook(OWNER,"recordOriginalBtv",chain -> {
             Object result;
             try(IconContourDrawScope ignored=IconContourDrawScope.enter()) {

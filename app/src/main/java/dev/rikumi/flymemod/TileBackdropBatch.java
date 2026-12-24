@@ -101,7 +101,7 @@ final class TileBackdropBatch {
     void setRequested(BooleanSupplier requested) { this.requested = requested; }
     void setRefresh(Runnable refresh) { this.refresh = refresh; }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("android.view.ViewRootImpl", "setView", chain -> {
             Object result = chain.proceed();
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) chain.getArg(1);

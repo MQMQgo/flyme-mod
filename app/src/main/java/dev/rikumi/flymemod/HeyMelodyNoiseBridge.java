@@ -86,7 +86,7 @@ final class HeyMelodyNoiseBridge {
         this.log = log;
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> ams = loader.loadClass("com.android.server.am.ActivityManagerService");
         Method transact = ams.getDeclaredMethod("onTransact", int.class, Parcel.class, Parcel.class, int.class);

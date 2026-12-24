@@ -56,7 +56,7 @@ final class MuteSlashHooks {
         ImageView.class.getDeclaredMethod("onDraw", Canvas.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         // Publish the new mute state before native Lottie frames/resources change.
         installer.hook(CONTROLLER, "onProgressChanged", chain -> {
             ImageView icon = (ImageView) iconField.get(chain.getThisObject());

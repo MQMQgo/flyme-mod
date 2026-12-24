@@ -43,7 +43,7 @@ final class FolderCloseTargetHooks {
         itemKind = itemType.getField("itemType");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(LAUNCHER, "getFirstHomeElementForAppClose", chain -> {
             Object launcher = chain.getThisObject();
             settings.accept((Context) launcher);

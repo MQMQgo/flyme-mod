@@ -56,7 +56,7 @@ final class SeparateShadeOriginHooks {
         if (state != null) state.hidden = !visible;
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(CENTER + "$TouchHandler", "onTouch", chain -> {
             if (!active()) return chain.proceed();
             MotionEvent previous = event.get();

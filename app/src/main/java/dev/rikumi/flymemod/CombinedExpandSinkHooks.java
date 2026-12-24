@@ -54,7 +54,7 @@ final class CombinedExpandSinkHooks implements MergedShadeTranslation.SinkProvid
         isKeyguardState = optionalMethod(implClass, "isKeyguardState");
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         installer.hook(IMPL, "onComponentCreated", chain -> {
             Object result = chain.proceed();
             Object owner = chain.getThisObject();

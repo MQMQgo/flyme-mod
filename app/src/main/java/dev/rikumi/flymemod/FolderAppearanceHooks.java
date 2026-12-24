@@ -42,7 +42,7 @@ final class FolderAppearanceHooks {
         iconBackground = field(folderIcon, "mBackground");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
 
         installer.hook(PREVIEW, "drawBackground", chain -> {
             if (failed || (!restoreColor.getAsBoolean() && !customRadius.getAsBoolean())) return chain.proceed();

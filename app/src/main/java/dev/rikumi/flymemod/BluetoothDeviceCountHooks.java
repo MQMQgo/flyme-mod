@@ -13,7 +13,7 @@ final class BluetoothDeviceCountHooks {
     private static final String CONNECTIVITY = "com.flyme.systemui.qs.tiles.ConnectivityTile";
     private static final String BLUETOOTH = "com.android.systemui.qs.tiles.BluetoothTile";
 
-    static void install(ClassLoader loader, SignalHooks.Installer installer,
+    static void install(ClassLoader loader, HookInstaller installer,
                         Consumer<Method> deoptimize) throws ReflectiveOperationException {
         Class<?> connectivity = loader.loadClass(CONNECTIVITY);
         Class<?> bluetooth = loader.loadClass(BLUETOOTH);

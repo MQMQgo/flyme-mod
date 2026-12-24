@@ -56,7 +56,7 @@ final class MediaSwipeHooks {
                 .getField("FLYME_SLIDE_HORIZONTAL").getInt(null);
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         // Resizing/host migration invalidates the gesture's original scroll coordinates.
         installer.hook(HANDLER, "setCarouselBounds", chain -> {

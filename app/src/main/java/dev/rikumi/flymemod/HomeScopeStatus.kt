@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun readScopeStatus(context: Context, bridge: CameraSettingsBridge): String? {
+internal fun readScopeStatus(context: Context, bridge: ModuleSettingsBridge): String? {
     val services = bridge.xposedServices()
     if (services.isEmpty()) return "未连接到 LSPosed，无法检测作用域"
     return try {
@@ -37,7 +37,7 @@ internal fun readScopeStatus(context: Context, bridge: CameraSettingsBridge): St
 @Composable
 internal fun HomeScopeStatus(resumeRequest: Int) {
     val context = LocalContext.current
-    val bridge = context.applicationContext as CameraSettingsBridge
+    val bridge = context.applicationContext as ModuleSettingsBridge
     val scope = rememberCoroutineScope()
     var serviceVersion by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf<String?>(null) }

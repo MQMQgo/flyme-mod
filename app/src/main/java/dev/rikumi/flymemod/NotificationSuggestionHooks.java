@@ -24,7 +24,7 @@ final class NotificationSuggestionHooks {
         entry.getDeclaredMethod("getSmartReplies");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         for (String method : new String[]{"getSmartActions", "getSmartReplies"}) {
             installer.hook(ENTRY, method, chain -> {
                 View row = (View) getRow.invoke(chain.getThisObject());

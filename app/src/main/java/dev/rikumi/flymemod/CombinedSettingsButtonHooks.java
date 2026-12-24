@@ -50,7 +50,7 @@ final class CombinedSettingsButtonHooks {
                 .getField("accessibility_quick_settings_settings").getInt(null);
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         installer.hook(HEADER, "onFinishInflate", chain -> {
             Object result = chain.proceed();

@@ -55,7 +55,7 @@ final class CollapsedCardHeightHooks {
         setHeight = controller.getMethod("setExpansionHeight", float.class);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(IMPL, "onComponentCreated", chain -> {
             Object result = chain.proceed();
             attach(chain.getThisObject());

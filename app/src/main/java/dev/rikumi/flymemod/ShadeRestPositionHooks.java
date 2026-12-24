@@ -39,7 +39,7 @@ final class ShadeRestPositionHooks {
         iconsId = ids.getField("statusIcons").getInt(null);
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.flyme.systemui.controlcenter.phone.MzQSPanel", "setFooterEditModeTopMargin", chain -> {
             View panel = (View) chain.getThisObject();
             for (View parent = panel; parent != null;

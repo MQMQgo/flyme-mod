@@ -1,7 +1,6 @@
 package dev.rikumi.flymemod
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,39 +101,5 @@ private fun SmoothColorPicker(color: Color, opaque: Boolean, onColorChanged: (Co
         if (!opaque) HsvAlphaSlider(currentHue = hue, currentSaturation = saturation,
             currentValue = value, currentAlpha = alpha,
             onAlphaChanged = { alpha = it; emit() }, hapticEffect = haptic)
-    }
-}
-
-@Composable
-internal fun ColorSettingRow(item: ColorItem) {
-    val context = LocalContext.current
-    val preferences = LocalModulePreferences.current
-    var enabled by remember(item.key) { mutableStateOf(preferences.getBoolean(item.key, false)) }
-    var color by remember(item.colorKey) { mutableIntStateOf(preferences.getInt(item.colorKey, item.defaultColor)) }
-    var expanded by remember(item.key) { mutableStateOf(false) }
-    FluixSwitchPreference(
-        title = item.title,
-        checked = enabled,
-        onCheckedChange = {
-            enabled = it
-            expanded = it
-            val editor = preferences.edit().putBoolean(item.key, it)
-            editor.apply()
-            context.contentResolver.notifyChange(ModuleSettings.URI, null)
-        },
-        onTitleClick = if (enabled) ({ expanded = !expanded }) else null,
-        leftTrailingContent = {
-            if (enabled) Box(Modifier.padding(start = 12.dp).size(22.dp)
-                .clip(RoundedCornerShape(6.dp)).background(Color(color)))
-        },
-        showDivider = enabled && expanded,
-    )
-    AnimatedVisibility(visible = enabled && expanded) {
-        ColorPickerEditor(color, opaque = true, onDismiss = { expanded = false }) {
-            color = it or 0xff000000.toInt()
-            val editor = preferences.edit().putInt(item.colorKey, color)
-            editor.apply()
-            context.contentResolver.notifyChange(ModuleSettings.URI, null)
-        }
     }
 }

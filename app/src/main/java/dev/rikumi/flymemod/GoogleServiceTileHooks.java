@@ -19,7 +19,7 @@ final class GoogleServiceTileHooks {
 
     GoogleServiceTileHooks(BiConsumer<String, Throwable> log) { this.log = log; }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
         // Validate the actual declaration before registering the hook.
         Class.forName("com.android.systemui.SystemUIApplication", false, loader).getDeclaredMethod("onCreate");
         installer.hook("com.android.systemui.SystemUIApplication", "onCreate", chain -> {

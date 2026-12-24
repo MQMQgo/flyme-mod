@@ -41,7 +41,7 @@ final class CombinedShadeRefreshRateHooks {
         maxRate = WindowManager.LayoutParams.class.getField("preferredMaxDisplayRefreshRate");
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook(CONTROLLER, "applyKeyguardFlags", chain -> {
             Object controller = chain.getThisObject();
             WindowManager.LayoutParams lp = (WindowManager.LayoutParams) params.get(controller);

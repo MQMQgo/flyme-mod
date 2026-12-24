@@ -1,8 +1,6 @@
 package dev.rikumi.flymemod
 
 import android.app.Activity
-import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import androidx.core.view.WindowInsetsControllerCompat
@@ -18,16 +16,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +29,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalOverscrollFactory
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -86,20 +78,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -118,8 +104,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.view.HapticFeedbackConstants
 import top.yukonga.miuix.kmp.theme.miuixShape
 import androidx.compose.ui.text.TextStyle
@@ -131,8 +115,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.ln
-import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -154,38 +136,6 @@ private val FLUIX_SLIDER_TRACK_H = 20.dp
 private val FLUIX_SLIDER_GAP = 3.dp
 private val FLUIX_SLIDER_THUMB_R = 10.dp
 private val FLUIX_SLIDER_KEY_POINT_R = 2.75.dp
-
-// 首页顶部机型横幅: 作为第一张 group 卡片的内容, 底色与渐变中心色随明暗主题取不同值。
-private val FLUIX_HEADER_HEIGHT = 200.dp
-private val FLUIX_HEADER_BASE_DARK = Color(0xFF34383B)
-private val FLUIX_HEADER_GLOW_DARK = Color(0xFFB17666)
-private val FLUIX_HEADER_BASE_LIGHT = Color(0xFFDDE2E8)
-private val FLUIX_HEADER_GLOW_LIGHT = Color(0xFFDD7963)
-private const val FLUIX_HEADER_GLOW_RADIUS_RATIO = 0.7f
-// 渐变圆心在横幅底边之下(>1 表示沉到底边外), 使可见范围内只剩光晕上部, 越往上越淡。
-private const val FLUIX_HEADER_GLOW_CENTER_Y_RATIO = 1f
-
-private const val FLUIX_HEADER_GLOW_RY_RATIO = 0.85f
-
-private const val FLUIX_HEADER_CORE_RADIUS_RATIO = 8f
-private const val FLUIX_HEADER_CORE_RY_RATIO = 0.34f
-private const val FLUIX_HEADER_CORE_ALPHA = 0.5f
-
-private const val FLUIX_HEADER_GLOW_LOG_K = 12f
-private const val FLUIX_HEADER_GLOW_STOP_COUNT = 32
-// 横幅内系统名: 相对文字色的不透明度, 以及贴底时离底边的距离。
-private const val FLUIX_HEADER_SYSTEM_ALPHA = 0.9f
-private val FLUIX_HEADER_SYSTEM_BOTTOM = 24.dp
-// 设备名自横幅正中再上移的距离。
-private val FLUIX_HEADER_MODEL_LIFT = 16.dp
-
-// 横幅长按时触发连续振动的阈值(ms): 按住超过阈值后开始连续细微震动, 松手即停。
-private const val BANNER_LONG_PRESS_MS = 350L
-// 长按期间震动间隔(ms): 越小越频繁。
-private const val BANNER_TICK_INTERVAL_MS = 35L
-// 单次震动时长(ms)与振幅(0~255): 极短 + 低振幅 = 更细微的连续震感。
-private const val BANNER_VIBRATE_MS = 8L
-private const val BANNER_VIBRATE_AMPLITUDE = 100
 
 internal val FLUIX_CARD_CORNER = 12.dp
 
@@ -642,135 +592,6 @@ internal fun FluixCategoryRow(
                 .padding(start = 12.dp, end = 0.dp)
                 .size(FLUIX_CATEGORY_CHEVRON),
         )
-    }
-}
-
-private fun glowStops(color: Color, alpha: Float): Array<Pair<Float, Color>> {
-    val k = FLUIX_HEADER_GLOW_LOG_K.toDouble()
-    val denom = ln(1.0 + k)
-    return Array(FLUIX_HEADER_GLOW_STOP_COUNT + 1) { i ->
-        val t = i.toFloat() / FLUIX_HEADER_GLOW_STOP_COUNT
-        val falloff = (1.0 - ln(1.0 + k * t) / denom).toFloat()
-        t to color.copy(alpha = alpha * falloff)
-    }
-}
-
-@Composable
-internal fun FluixDeviceHeader(
-    model: String,
-    system: String?,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(FLUIX_CARD_CORNER),
-) {
-    // miuix 未直接暴露当前明暗, 用系统配置判定(主题为 ColorSchemeMode.System, 两者一致)。
-    val light = !isSystemInDarkTheme()
-    val baseColor = if (light) FLUIX_HEADER_BASE_LIGHT else FLUIX_HEADER_BASE_DARK
-    val glowColor = if (light) FLUIX_HEADER_GLOW_LIGHT else FLUIX_HEADER_GLOW_DARK
-    // 亮底上白字不可读, 故文字色跟着主题走: 暗底用纯白, 亮底用 onSurface。
-    val textColor = if (light) MiuixTheme.colorScheme.onSurface else Color.White
-    // 两层光晕共用同一条 log 衰减曲线, 只有整体 alpha 不同; 按颜色缓存避免每次重组重算。
-    val outerStops = remember(glowColor) { glowStops(glowColor, 1f) }
-    val coreStops = remember(glowColor) { glowStops(glowColor, FLUIX_HEADER_CORE_ALPHA) }
-
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    var bannerTickJob by remember { mutableStateOf<Job?>(null) }
-    val longPressModifier = Modifier.pointerInput(Unit) {
-        detectTapGestures(onPress = {
-            val vibrator =
-                view.context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            val tick =
-                VibrationEffect.createOneShot(BANNER_VIBRATE_MS, BANNER_VIBRATE_AMPLITUDE)
-            val startJob = scope.launch {
-                delay(BANNER_LONG_PRESS_MS)
-                bannerTickJob = scope.launch {
-                    while (isActive) {
-                        vibrator.vibrate(tick)
-                        delay(BANNER_TICK_INTERVAL_MS)
-                    }
-                }
-            }
-            tryAwaitRelease()
-            startJob.cancel()
-            bannerTickJob?.cancel()
-            bannerTickJob = null
-        })
-    }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(FLUIX_HEADER_HEIGHT)
-            .clip(shape)
-            .then(longPressModifier)
-            .drawBehind {
-                drawRect(color = baseColor)
-                val cx = size.width / 2f
-                val cy = size.height * FLUIX_HEADER_GLOW_CENTER_Y_RATIO
-
-                fun drawGlowEllipse(
-                    radiusX: Float,
-                    radiusY: Float,
-                    stops: Array<Pair<Float, Color>>,
-                ) {
-                    val k = radiusY / radiusX
-                    scale(scaleX = 1f, scaleY = k, pivot = Offset(cx, cy)) {
-                        val top = cy + (0f - cy) / k
-                        val bottom = cy + (size.height - cy) / k
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colorStops = stops,
-                                center = Offset(cx, cy),
-                                radius = radiusX,
-                            ),
-                            topLeft = Offset(0f, top),
-                            size = Size(size.width, bottom - top),
-                        )
-                    }
-                }
-                drawGlowEllipse(
-                    radiusX = size.width * FLUIX_HEADER_GLOW_RADIUS_RATIO,
-                    radiusY = size.height * FLUIX_HEADER_GLOW_RY_RATIO,
-                    stops = outerStops,
-                )
-                drawGlowEllipse(
-                    radiusX = size.width * FLUIX_HEADER_CORE_RADIUS_RATIO,
-                    radiusY = size.height * FLUIX_HEADER_CORE_RY_RATIO,
-                    stops = coreStops,
-                )
-            },
-    ) {
-        // 设备名在横幅正中, 再上移 FLUIX_HEADER_MODEL_LIFT。
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(y = -FLUIX_HEADER_MODEL_LIFT),
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText(
-                text = model,
-                style = MiuixTheme.textStyles.title1.copy(
-                    color = textColor,
-                    fontWeight = FontWeight.Medium,
-                ),
-            )
-        }
-        // 系统名贴横幅底边。
-        if (!system.isNullOrEmpty()) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(bottom = FLUIX_HEADER_SYSTEM_BOTTOM),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                BasicText(
-                    text = system,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        color = textColor.copy(alpha = FLUIX_HEADER_SYSTEM_ALPHA),
-                        fontWeight = FontWeight.Medium,
-                    ),
-                )
-            }
-        }
     }
 }
 
@@ -1540,144 +1361,6 @@ fun FluixSlider(
                 )
             }
             drawCircle(color = Color.White, radius = thumbR - gap, center = Offset(cx, cy))
-        }
-    }
-}
-
-@Composable
-internal fun FluixActionPairRow(
-    leftTitle: String,
-    onLeftClick: () -> Unit,
-    rightTitle: String,
-    onRightClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = FLUIX_ROW_MIN_HEIGHT)
-            .height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FluixActionCell(
-            title = leftTitle,
-            onClick = onLeftClick,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(vertical = FLUIX_ROW_VPADDING)
-                .width((1f / density.density).dp)
-                .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.2f)),
-        )
-        FluixActionCell(
-            title = rightTitle,
-            onClick = onRightClick,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun FluixActionCell(
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clickable { onClick() }
-            .heightIn(min = FLUIX_ROW_MIN_HEIGHT)
-            .padding(
-                start = FLUIX_ROW_HPADDING,
-                end = FLUIX_HOME_CHEVRON_END_PADDING,
-                top = FLUIX_ROW_VPADDING,
-                bottom = FLUIX_ROW_VPADDING,
-            ),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(
-                text = title,
-                style = MiuixTheme.textStyles.body1.copy(
-                    color = MiuixTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // 与分类入口行同一枚前进箭头(同尺寸、同压低后的不透明度)。
-            Icon(
-                imageVector = MiuixIcons.ChevronForward,
-                contentDescription = null,
-                tint = summary.copy(alpha = summary.alpha * FLUIX_CATEGORY_CHEVRON_ALPHA),
-                modifier = Modifier.size(FLUIX_CATEGORY_CHEVRON),
-            )
-        }
-    }
-}
-
-@Composable
-fun FluixMasterToggle(
-    checked: Boolean,
-    title: String,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    // 主开关上方追加的内容(如首页的机型横幅), 与主开关同卡片、以分割线隔开。
-    aboveContent: (@Composable ColumnScope.() -> Unit)? = null,
-    // 主开关下方追加的内容(如首页的隐藏桌面图标开关), 与主开关同卡片、以分割线隔开。
-    belowContent: (@Composable ColumnScope.() -> Unit)? = null,
-) {
-    val tick = fluixSwitchTick()
-    FluixCard(modifier = modifier) {
-        if (aboveContent != null) {
-            aboveContent()
-            FluixItemDivider()
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = FLUIX_ROW_MIN_HEIGHT)
-                .clickable {
-                    tick()
-                    onCheckedChange(!checked)
-                }
-                .padding(horizontal = FLUIX_ROW_HPADDING, vertical = FLUIX_ROW_VPADDING),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                BasicText(
-                    text = title,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        color = MiuixTheme.colorScheme.onSurface,
-                    ),
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    BasicText(
-                        text = subtitle,
-                        style = MiuixTheme.textStyles.body2.copy(
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        ),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-            FluixSwitch(
-                checked = checked,
-                modifier = Modifier.padding(start = 16.dp),
-            )
-        }
-        if (belowContent != null) {
-            FluixItemDivider()
-            belowContent()
         }
     }
 }

@@ -9,7 +9,7 @@ final class DndTileHooks {
         return DndTileService.SPEC.equals(spec) || DndTileService.FULL_SPEC.equals(spec);
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         String factory = "com.android.systemui.qs.tileimpl.QSFactoryImpl";
         String specs = "com.flyme.systemui.controlcenter.qs.TileSpecUtil";

@@ -61,7 +61,7 @@ final class HeaderDateHooks {
         this.enabled = enabled; this.singleLine = singleLine; this.singleLineSize = singleLineSize;
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         for (String method : new String[]{"onFinishInflate", "updateVisibilities", "updateResources", "updateDateLocation", "updateConfigurationChange", "refreshFont"}) {
             installer.hook(HEADER, method, chain -> {
                 View header = (View) chain.getThisObject();

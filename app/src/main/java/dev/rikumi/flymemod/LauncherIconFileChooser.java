@@ -32,7 +32,7 @@ final class LauncherIconFileChooser {
     private static volatile Field paramsRequireResultField;
     private static volatile Method proxyLaunchIntentMethod;
 
-    static void install(ClassLoader loader, SignalHooks.Installer installer, Consumer<Method> deoptimize)
+    static void install(ClassLoader loader, HookInstaller installer, Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         Class<?> launcher = loader.loadClass(LAUNCHER);
         Method launcherOnResult = launcher.getDeclaredMethod("onActivityResult", int.class, int.class, Intent.class);

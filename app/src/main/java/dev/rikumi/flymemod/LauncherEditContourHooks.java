@@ -31,7 +31,7 @@ final class LauncherEditContourHooks {
         setRadius=loader.loadClass("com.meizu.flyme.launcher.utils.BackgroundBlurUtils").getMethod("setCornerRadius",float.class);
     }
 
-    void install(SignalHooks.Installer installer,Consumer<Method> deoptimize) {
+    void install(HookInstaller installer,Consumer<Method> deoptimize) {
         for(Class<?> type:new Class<?>[]{top,bottom})for(Method method:type.getDeclaredMethods())deoptimize.accept(method);
         for(Class<?> type:new Class<?>[]{frame,image})installer.hook(type.getName(),"init",chain -> {
             Object result=chain.proceed();View host=(View)chain.getThisObject();

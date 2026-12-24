@@ -190,7 +190,7 @@ final class PseudoTrueToneHooks {
         }
     }
 
-    void install(SignalHooks.Installer installer) {
+    void install(HookInstaller installer) {
         installer.hook("com.android.systemui.settings.brightness.BrightnessController", "updateSlider", chain -> {
             Object result = chain.proceed();
             Object controller = chain.getThisObject();

@@ -53,7 +53,7 @@ final class SimpleQsTextHooks {
         for (String field : new String[]{"tileSpec", "label", "secondaryLabel", "labelContainer"}) tileClass.getField(field);
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer) throws ClassNotFoundException {
+    void install(ClassLoader loader, HookInstaller installer) throws ClassNotFoundException {
         Class<?> state = loader.loadClass("com.android.systemui.plugins.qs.QSTile$State");
         for (String type : new String[]{NETWORK, DEVICE, TILE}) {
             installer.hook(type, "handleStateChanged", chain -> {

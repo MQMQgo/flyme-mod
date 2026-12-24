@@ -63,7 +63,7 @@ final class EditModeInsetsHooks {
         }
     }
 
-    void install(ClassLoader loader, SignalHooks.Installer installer, java.util.function.Consumer<Method> deoptimize)
+    void install(ClassLoader loader, HookInstaller installer, java.util.function.Consumer<Method> deoptimize)
             throws ReflectiveOperationException {
         installer.hook(FOOTER, "onAttachedToWindow", chain -> {
             Object result = chain.proceed();

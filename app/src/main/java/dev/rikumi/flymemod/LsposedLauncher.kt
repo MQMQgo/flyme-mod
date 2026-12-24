@@ -82,7 +82,7 @@ internal object LsposedLaunchPlan {
 }
 
 internal suspend fun launchLsposed(context: Context) {
-    val connectedFrameworks = (context.applicationContext as? CameraSettingsBridge)
+    val connectedFrameworks = (context.applicationContext as? ModuleSettingsBridge)
         ?.xposedServices()
         ?.mapNotNull { runCatching { it.frameworkName }.getOrNull() }
         .orEmpty()

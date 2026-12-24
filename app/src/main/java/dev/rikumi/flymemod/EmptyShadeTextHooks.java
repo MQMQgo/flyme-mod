@@ -46,7 +46,7 @@ final class EmptyShadeTextHooks {
         cslColorsField = optionalField(ColorStateList.class, "mColors");
     }
 
-    void install(SignalHooks.Installer installer) throws ReflectiveOperationException {
+    void install(HookInstaller installer) throws ReflectiveOperationException {
         for (String method : new String[]{"onFinishInflate", "onAttachedToWindow"}) {
             installer.hook(EMPTY_SHADE, method, chain -> {
                 Object result = chain.proceed();

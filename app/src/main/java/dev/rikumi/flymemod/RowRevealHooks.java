@@ -106,7 +106,7 @@ final class RowRevealHooks {
         notificationTop = notificationStack.getType().getMethod("getTopPadding");
     }
 
-    void install(SignalHooks.Installer installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
         panelAlpha.getDeclaringClass().getDeclaredMethod("instantCollapse");
 
         installer.hook(SHADE, "instantCollapse", chain -> {

@@ -54,7 +54,7 @@ final class ShadeMotionBudget {
         }
     }
 
-    static void install(SignalHooks.Installer installer) {
+    static void install(HookInstaller installer) {
         installer.hook("com.flyme.systemui.controlcenter.phone.CenterController", "setExpandedFraction", chain -> {
             float fraction = (Float) chain.getArg(0);
             onFraction(fraction, false);
