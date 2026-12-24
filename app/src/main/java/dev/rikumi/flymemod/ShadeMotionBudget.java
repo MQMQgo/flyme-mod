@@ -4,6 +4,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -28,6 +30,9 @@ final class ShadeMotionBudget {
 
     private static float lastCenterFraction = -1f;
     private static float lastPanelFraction = -1f;
+    private static float downX, downY;
+    private static int touchSlop;
+    private static boolean dragging;
     private static long frameStartNanos;
     private static long frameSeq;
 
@@ -65,9 +70,19 @@ final class ShadeMotionBudget {
         installer.hook("com.android.systemui.shade.NotificationShadeWindowView", "dispatchTouchEvent", chain -> {
             MotionEvent event = (MotionEvent) chain.getArg(0);
             int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
-                    || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                markMotion(FLING_HOLD_MS);
+            if (action == MotionEvent.ACTION_DOWN) {
+                // A tap on an already expanded tile must not change its glass rendering.
+                downX = event.getX();
+                downY = event.getY();
+                dragging = false;
+                View window = (View) chain.getThisObject();
+                touchSlop = ViewConfiguration.get(window.getContext()).getScaledTouchSlop();
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (!dragging && (Math.abs(event.getX() - downX) > touchSlop
+                        || Math.abs(event.getY() - downY) > touchSlop)) dragging = true;
+                if (dragging) markMotion(FLING_HOLD_MS);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
             }
             return chain.proceed();
         }, MotionEvent.class);
@@ -75,15 +90,10 @@ final class ShadeMotionBudget {
 
     private static void onFraction(float fraction, boolean panel) {
         boolean transit = fraction > 0.002f && fraction < 0.998f;
-        boolean changed;
-        if (panel) {
-            changed = Math.abs(fraction - lastPanelFraction) > 0.0005f;
-            lastPanelFraction = fraction;
-        } else {
-            changed = Math.abs(fraction - lastCenterFraction) > 0.0005f;
-            lastCenterFraction = fraction;
-        }
-        if (changed) {
+        float previous = panel ? lastPanelFraction : lastCenterFraction;
+        if (panel) lastPanelFraction = fraction;
+        else lastCenterFraction = fraction;
+        if (previous < 0f ? transit : Math.abs(fraction - previous) > .0005f) {
             markMotion(transit ? FLING_HOLD_MS : SETTLE_DELAY_MS);
         }
     }
