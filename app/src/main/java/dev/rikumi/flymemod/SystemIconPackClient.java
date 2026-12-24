@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.res.ColorStateList;
+import android.content.res.Resources;
 import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -23,8 +24,9 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
@@ -52,7 +54,7 @@ final class SystemIconPackClient {
         @Override protected int sizeOf(String key,Bitmap bitmap) { return bitmap.getAllocationByteCount(); }
     };
     private record Request(String pkg,String component,int user) {}
-    private static final ExecutorService worker=Executors.newSingleThreadExecutor(task -> {
+    private static final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread=new Thread(()-> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             task.run();
@@ -81,7 +83,8 @@ final class SystemIconPackClient {
         @Override public void onChange(boolean selfChange) { invalidate(); }
     };
     private static final SystemIconPackCache<Request,Bitmap> cache=new SystemIconPackCache<>(
-            worker,SystemClock::uptimeMillis,SystemIconPackClient::read,SystemIconPackClient::changed,16*1024*1024);
+            (task, delay) -> worker.schedule(task, delay, TimeUnit.MILLISECONDS),
+            SystemClock::uptimeMillis,SystemIconPackClient::read,SystemIconPackClient::changed,16*1024*1024);
     static void addListener(Runnable listener) { listeners.addIfAbsent(listener); }
     static void configure(SharedPreferences preferences) {
         if(settings==preferences) return;
@@ -118,19 +121,58 @@ final class SystemIconPackClient {
             Drawable icon=lookup(context,pkg,component,user,density);
             return icon==null?original:badge.apply(icon);
         }
-        LiveIcon result=new LiveIcon(context.getApplicationContext(),pkg,component,user,density,
-                state.newDrawable(context.getResources()).mutate(),badge);
-        synchronized(live) { live.add(result); }
-        result.refresh();
-        return result;
+        return track(new LiveIcon(context.getApplicationContext(),new Request(pkg,component,user),density,
+                state.newDrawable(context.getResources()).mutate(),badge,null));
+    }
+
+    static boolean isTaskIcon(Drawable icon) {
+        return icon instanceof LiveIcon liveIcon && liveIcon.copies != null;
+    }
+
+    // Quickstep caches task.icon, then IconView displays a *copy* made via ConstantState.
+    // Each copy must subscribe independently, including when the first lookup is still pending.
+    static Drawable decorateTask(Context context, String pkg, String component, int user, Drawable original) {
+        if (original == null || original instanceof LiveIcon || pkg == null || pkg.isEmpty()
+                || user != android.os.Process.myUid() / 100000 || isNative()) return original;
+        Context app = context.getApplicationContext();
+        Drawable.ConstantState source = original.getConstantState();
+        if (app == null || source == null) return original;
+        return new TaskIconState(app, new Request(pkg, component, user), source).newDrawable();
+    }
+
+    private static final class TaskIconState extends Drawable.ConstantState {
+        final Context app;
+        final Request request;
+        final Drawable.ConstantState source;
+        // Clones share pixels only. Bounds, alpha, tint and the View callback stay independent.
+        volatile Bitmap last;
+
+        TaskIconState(Context app, Request request, Drawable.ConstantState source) {
+            this.app = app;
+            this.request = request;
+            this.source = source;
+        }
+        @Override public Drawable newDrawable() { return newDrawable(app.getResources()); }
+        @Override public Drawable newDrawable(Resources resources) {
+            Drawable copy = source.newDrawable(resources).mutate();
+            return track(new LiveIcon(app, request, 0, copy, UnaryOperator.identity(), this));
+        }
+        @Override public int getChangingConfigurations() { return source.getChangingConfigurations(); }
+    }
+
+    private static Drawable track(LiveIcon icon) {
+        synchronized (live) { live.add(icon); }
+        icon.refresh();
+        return icon;
     }
 
     private static final class LiveIcon extends DrawableWrapper {
         private final Context context;
-        private final String pkg,component;
-        private final int user,density;
+        private final Request request;
+        private final int density;
         private final Drawable original;
         private final UnaryOperator<Drawable> badge;
+        private final TaskIconState copies;
         private Bitmap shown;
         private long shownGeneration = -1;
         private int alpha=255;
@@ -138,18 +180,37 @@ final class SystemIconPackClient {
         private ColorStateList tint;
         private PorterDuff.Mode mode;
         private boolean filterSet,tintSet;
-        LiveIcon(Context context,String pkg,String component,int user,int density,Drawable original,UnaryOperator<Drawable> badge) {
-            super(original); this.context=context; this.pkg=pkg; this.component=component;
-            this.user=user; this.density=density; this.original=original; this.badge=badge;
+        LiveIcon(Context context, Request request, int density, Drawable original,
+                 UnaryOperator<Drawable> badge, TaskIconState copies) {
+            super(original);
+            this.context = context;
+            this.request = request;
+            this.density = density;
+            this.original = original;
+            this.badge = badge;
+            this.copies = copies;
         }
-        void refresh() {
+        @Override public ConstantState getConstantState() {
+            return copies != null ? copies : super.getConstantState();
+        }
+        synchronized void refresh() {
             boolean enabled=settings!=null && settings.getBoolean(ModuleSettings.SYSTEM_ICON_PACK, false);
             long generation = cache.generation();
             // A live drawable owns its pixels even after LRU eviction. Re-request them
             // only when the selection, package list or configuration actually changes.
-            if (enabled && shown != null && shownGeneration == generation) return;
-            Bitmap pixels=enabled?lookupBitmap(context,pkg,component,user):null;
-            shownGeneration = generation;
+            boolean task = copies != null;
+            if (enabled && (shown != null || task) && shownGeneration == generation) return;
+            var result = enabled ? resolve(context, request, task) : null;
+            // Keep the last pixels on this same task while the provider is rebuilding.
+            // A confirmed miss or switching the feature off must restore its native icon.
+            Bitmap pixels;
+            if (task && enabled && result == null) {
+                pixels = copies.last;
+            } else {
+                pixels = result == null ? null : result.value();
+                if (task) copies.last = pixels;
+                shownGeneration = enabled ? generation : -1;
+            }
             if(pixels==shown) return;
             shown=pixels;
             Drawable next=null;
@@ -171,17 +232,18 @@ final class SystemIconPackClient {
         @Override public void setTintList(ColorStateList tint) { this.tint=tint; tintSet=true; super.setTintList(tint); }
         @Override public void setTintMode(PorterDuff.Mode mode) { this.mode=mode; super.setTintMode(mode); }
     }
-    private static Bitmap lookupBitmap(Context context,String pkg,String component,int user) {
-        if(context==null || pkg==null || isNative()) return null;
+    private static SystemIconPackCache.Result<Bitmap> resolve(Context context, Request request, boolean task) {
+        if(context==null || request.pkg==null || isNative()) return null;
         if(application==null) {
             Context app=context.getApplicationContext();
             if(app==null) return null;
             application=app;
         }
-        return cache.get(new Request(pkg,component,user));
+        return cache.resolve(request, task);
     }
     static Drawable lookup(Context context,String pkg,String component,int user,int density) {
-        Bitmap bitmap=lookupBitmap(context,pkg,component,user);
+        var result = resolve(context, new Request(pkg, component, user), false);
+        Bitmap bitmap = result == null ? null : result.value();
         if(bitmap==null) return null;
         BitmapDrawable drawable=new BitmapDrawable(context.getResources(),bitmap);
         if(density>0) drawable.setTargetDensity(density);
@@ -196,7 +258,7 @@ final class SystemIconPackClient {
             }
             Bundle args=new Bundle(); args.putString("component",request.component); args.putInt("user",request.user);
             Bundle result=context.getContentResolver().call(SystemIconPackStore.URI,"lookup",request.pkg,args);
-            if(result==null) return new SystemIconPackCache.Result<>(null,1,1000);
+            if (result == null) return null;
             String file=result.getString("file");
             int density = result.getInt("density");
             Bitmap bitmap;
@@ -213,11 +275,11 @@ final class SystemIconPackClient {
                             result.getFloat("scale"), result.getInt("inset"), density);
                 }
             } else {
-                return new SystemIconPackCache.Result<>(null,1,result.containsKey("generation")?600000:1000);
+                return result.containsKey("generation") ? new SystemIconPackCache.Result<>(null, 1, 600000) : null;
             }
             if (bitmap == null) return new SystemIconPackCache.Result<>(null,1,600000);
             return new SystemIconPackCache.Result<>(bitmap,bitmap.getAllocationByteCount(),600000);
-        } catch(Exception | LinkageError unavailable) { return new SystemIconPackCache.Result<>(null,1,1000); }
+        } catch(Exception | LinkageError unavailable) { return null; }
     }
     private static Bitmap image(Context context, String file, int density) throws java.io.IOException {
         if (file == null) return null;
