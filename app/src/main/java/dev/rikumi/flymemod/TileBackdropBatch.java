@@ -75,19 +75,6 @@ final class TileBackdropBatch {
     private final Method barState;
     private float centerFraction;
 
-    synchronized void settingsChanged(Object settingsKey) {
-        // Saturation, brightness, corner radius, and night mode are pure runtime uniforms.
-        // Never invalidate the compiled GPU shader cache on settings/theme updates.
-        markDirty();
-    }
-
-    synchronized void markDirty() {
-        for (Warmup warmup : warmups.values()) {
-            for (Batch b : warmup.batches) b.dirty = true;
-            if (warmup.batch != null) warmup.batch.dirty = true;
-        }
-    }
-
     void bindTile(Object drawable, Tile tile) {
         if (drawable != null && tile != null) drawableTiles.put(drawable, tile);
     }
@@ -646,6 +633,8 @@ final class TileBackdropBatch {
                 prevRight = batch.bounds.right, prevBottom = batch.bounds.bottom;
         batch.bounds.setEmpty();
         boolean dirty = batch.dirty;
+        boolean geometryChanged = batch.dirty || batch.meta[0] != slotCount;
+        boolean movingGlass = false;
         float tileSat = 0f, notifSat = 0f, tileBoost = 0f, notifBoost = 0f;
         float density = 3f;
         boolean hasTileSat = false, hasNotifSat = false, hasDensity = false;
@@ -667,8 +656,6 @@ final class TileBackdropBatch {
             Rect bounds = (Rect) rect.get(region);
             float tileAlpha = alpha.getFloat(region);
             batch.bounds.union(bounds);
-            int group = s / 4;
-            dirty |= batch.includeGroup(group, bounds.left, bounds.top, bounds.right, bounds.bottom, (s & 3) == 0);
 
             synchronized (tile) {
                 float tileWidth = tile.width > 0f ? tile.width : Math.max(1f, bounds.width());
@@ -708,6 +695,7 @@ final class TileBackdropBatch {
                 int flags = 0;
                 if (isSmooth) flags |= FLAG_SMOOTH;
                 if (tile.liquidGlass > 0.5f) flags |= FLAG_LIQUID;
+                movingGlass |= tile.movingGlass;
                 if (!hasDensity && tile.density > 0f) { density = tile.density; hasDensity = true; }
                 if (isNotif) {
                     flags |= FLAG_NOTIF;
@@ -749,19 +737,27 @@ final class TileBackdropBatch {
                     }
                 }
 
-                dirty |= batch.setVec(batch.tileBox[s], bounds.left, bounds.top, bounds.right, bounds.bottom);
+                geometryChanged |= batch.setVec(batch.tileBox[s], bounds.left, bounds.top, bounds.right, bounds.bottom);
                 dirty |= batch.setVec(batch.tileClip[s], clipL, clipT, clipR, clipB);
                 dirty |= batch.setVec(batch.tileParam[s], rTop, rBot, tileAlpha, (float) flags);
             }
         }
 
+        // Compare final tile rectangles, not the intermediate unions as each group grows.
+        // The serialized group bounds are entirely determined by these rectangles and count.
+        if (geometryChanged) {
+            batch.overlaps = TileBatchGeometry.update(batch.tileBox, slotCount, batch.groupBounds);
+            dirty = true;
+        }
         if (!hasTileSat) tileSat = notifSat;
         if (!hasNotifSat) notifSat = tileSat;
 
         dirty |= batch.setVec(batch.holeBox, holeL, holeT, holeR, holeB);
         dirty |= batch.setVec(batch.holeRad, holeRx, holeRy, 0f, 0f);
         dirty |= batch.setVec(batch.meta, (float) slotCount, tileSat, notifSat, tileBoost);
-        dirty |= batch.setVec(batch.mediaMeta, (float) mediaSlot, 0f, density, notifBoost);
+        // Keep a single prewarmed shader. uMediaMeta.y bit 0 is motion, bit 1 is overlap.
+        int mode = (movingGlass ? 1 : 0) | (batch.overlaps ? 2 : 0);
+        dirty |= batch.setVec(batch.mediaMeta, (float) mediaSlot, mode, density, notifBoost);
         if (batch.bounds.left != prevLeft || batch.bounds.top != prevTop
                 || batch.bounds.right != prevRight || batch.bounds.bottom != prevBottom) {
             dirty = true;
@@ -793,6 +789,7 @@ final class TileBackdropBatch {
         final float[] meta = new float[4];
         final float[] mediaMeta = {-1f, 0f, 0f, 0f};
         boolean dirty = true;
+        boolean overlaps;
         boolean reported;
 
         @SuppressWarnings("unchecked")
@@ -830,17 +827,10 @@ final class TileBackdropBatch {
             return true;
         }
 
-        boolean includeGroup(int index, float left, float top, float right, float bottom, boolean first) {
-            float[] g = groupBounds[index];
-            float nl = first ? left : Math.min(g[0], left);
-            float nt = first ? top : Math.min(g[1], top);
-            float nr = first ? right : Math.max(g[2], right);
-            float nb = first ? bottom : Math.max(g[3], bottom);
-            return setVec(g, nl, nt, nr, nb);
-        }
     }
 
     static final class Tile {
+        boolean movingGlass;
         float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, liquidGlass, density = 3f;
         boolean hasMediaClips;
         final float[][] corners = new float[4][4], mediaClips = new float[4][4], mediaRadii = new float[4][4];
@@ -902,14 +892,6 @@ final class TileBackdropBatch {
             }
             if (width <= 0 || height <= 0) throw new IllegalArgumentException("Missing live tile shape size");
             if (!hasClip) { clip[2] = width; clip[3] = height; }
-        }
-    }
-
-    static void includeBounds(float[] group, float left, float top, float right, float bottom, boolean first) {
-        if (first) { group[0] = left; group[1] = top; group[2] = right; group[3] = bottom; }
-        else {
-            group[0] = Math.min(group[0], left); group[1] = Math.min(group[1], top);
-            group[2] = Math.max(group[2], right); group[3] = Math.max(group[3], bottom);
         }
     }
 
@@ -980,18 +962,6 @@ final class TileBackdropBatch {
                     float dist = (qn.y - cubic(a, b, c, d, t).y) * r * tan.x / max(length(tan), 0.0001);
                     return smoothstep(-0.5, 0.5, dist) * smoothstep(-0.5, 0.5, min(q.x, q.y)) * param.z;
                 }
-                float sdRBox(float2 p, float2 b, float r) {
-                    float2 q = abs(p) - b + float2(r);
-                    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
-                }
-                float2 gradSdRBox(float2 p, float2 b, float r) {
-                    float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
-                    float2 q = abs(p) - b + float2(r);
-                    if (q.x > 0.0 && q.y > 0.0) {
-                        return s * (q / max(length(q), 0.0001));
-                    }
-                    return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
-                }
                 float circleMap(float x) {
                     return 1.0 - sqrt(max(0.0, 1.0 - x * x));
                 }
@@ -1004,14 +974,42 @@ final class TileBackdropBatch {
                     float4 hitBox = float4(0.0);
                     float hitRad = 0.0;
                     float mSlot = uMediaMeta.x;
+                    float mediaMask = 1.0;
+                    if (mSlot >= 0.0) {
+                        mediaMask = mClip(p,uMC0,uMR0) * mClip(p,uMC1,uMR1)
+                                  * mClip(p,uMC2,uMR2) * mClip(p,uMC3,uMR3);
+                    }
+                    if (uMediaMeta.y < 2.0) {
+                        float4 hitClip = float4(0.0);
+                        float4 hitParam = float4(0.0);
+                        float slot = -1.0;
+                """);
+        // In a grid at most one tile can cover this pixel. Select uniforms first, so the
+        // expensive smooth corner, cutout and clip logic only runs once for all slots.
+        for (int i = 0; i < capacity; i++) {
+            if ((i & 3) == 0) {
+                sb.append("if (slot < 0.0 && count > ").append(i).append(".0 && inside(p, g").append(i >> 2).append(")) {\n");
+            } else sb.append("else ");
+            sb.append("if (count > ").append(i).append(".0 && inside(p, b").append(i).append(")) {")
+              .append(" hitBox = b").append(i).append("; hitClip = c").append(i).append("; hitParam = p")
+              .append(i).append("; slot = ").append(i).append(".0; }\n");
+            if ((i & 3) == 3 || i == capacity - 1) sb.append("}\n");
+        }
+        sb.append("""
+                        if (slot < 0.0) return layer;
+                        cov = tileMask(p, hitBox, hitClip, hitParam);
+                        if (mSlot == slot) cov *= mediaMask;
+                        hitFlags = hitParam.w;
+                        hitRad = p.y < (hitBox.y + hitBox.w) * 0.5 ? hitParam.x : hitParam.y;
+                    } else {
                 """);
         for (int i = 0; i < capacity; i++) {
             if ((i & 3) == 0) {
                 sb.append("if (count > ").append(i).append(".0 && inside(p, g").append(i >> 2).append(")) {\n");
             }
-            sb.append("if (cov < 1.0 && count > ").append(i).append(".0 && inside(p, b").append(i).append(")) {")
+            sb.append("if (cov < p").append(i).append(".z && count > ").append(i).append(".0 && inside(p, b").append(i).append(")) {")
               .append(" float cv = tileMask(p, b").append(i).append(", c").append(i).append(", p").append(i).append(");")
-              .append(" if (abs(mSlot - ").append(i).append(".0) < 0.5 && cv > 0.0) { cv *= mClip(p,uMC0,uMR0)*mClip(p,uMC1,uMR1)*mClip(p,uMC2,uMR2)*mClip(p,uMC3,uMR3); }")
+              .append(" if (mSlot == ").append(i).append(".0) cv *= mediaMask;")
               .append(" if (cv > cov) { cov = cv; hitFlags = p").append(i).append(".w; hitBox = b").append(i)
               .append("; hitRad = p.y < (b").append(i).append(".y + b").append(i).append(".w) * 0.5 ? p").append(i)
               .append(".x : p").append(i).append(".y; } }\n");
@@ -1020,40 +1018,47 @@ final class TileBackdropBatch {
             }
         }
         sb.append("""
+                    }
                     if (cov <= 0.0) return layer;
                     float isNotif = mod(floor(hitFlags * 0.25), 2.0);
-                    float isLiquid = mod(floor(hitFlags * 0.125), 2.0);
                     float sat = isNotif > 0.5 ? uMeta.z : uMeta.y;
                     float boost = isNotif > 0.5 ? uMediaMeta.w : uMeta.w;
-                    half4 bg;
-                    if (isLiquid > 0.5) {
+                    float2 samplePos = p;
+                    float2 split = float2(0.0);
+                    if (hitFlags >= 8.0) {
                         float2 halfSize = max((hitBox.zw - hitBox.xy) * 0.5, float2(1.0));
                         float2 center = (hitBox.xy + hitBox.zw) * 0.5;
                         float2 local = p - center;
                         float rad = min(hitRad, min(halfSize.x, halfSize.y));
-                        float sd = sdRBox(local, halfSize, rad);
+                        float2 q = abs(local) - halfSize + float2(rad);
+                        float outer = length(max(q, float2(0.0)));
+                        float sd = min(max(q.x, q.y), 0.0) + outer - rad;
                         float dens = max(uMediaMeta.z, 1.0);
                         float minHalf = min(halfSize.x, halfSize.y);
                         float lensH = min(14.0 * dens, minHalf * 0.42);
                         if (sd < 1.0 && -sd < lensH) {
                             float t = clamp(1.0 + sd / max(lensH, 1.0), 0.0, 1.0);
                             float bend = circleMap(t);
-                            float2 n = gradSdRBox(local, halfSize, rad);
+                            float2 s = float2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
+                            float2 n = q.x > 0.0 && q.y > 0.0 ? s * (q / max(outer, 0.0001))
+                                    : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
                             float refractAmt = min(18.0 * dens, minHalf * 0.35);
                             float2 disp = -n * (refractAmt * bend);
-                            float2 split = disp * (0.14 * bend);
-                            half4 bgG = sksl_background.eval(p + disp);
-                            half4 bgR = sksl_background.eval(p + disp + split);
-                            half4 bgB = sksl_background.eval(p + disp - split);
-                            bg = half4(bgR.r, bgG.g, bgB.b, bgG.a);
-                        } else {
-                            bg = sksl_background.eval(p);
+                            samplePos += disp;
+                            split = disp * (0.14 * bend);
                         }
-                    } else {
-                        bg = sksl_background.eval(p);
                     }
-                    half lum = dot(bg.rgb, half3(0.2126, 0.7152, 0.0722));
-                    half3 rgb = min(clamp(half3(lum) + (bg.rgb - half3(lum)) * (1.0 + sat), 0.0, bg.a) * (1.0 + boost), half3(bg.a));
+                    // Keep the refracted sample during motion. Restore chromatic dispersion at rest.
+                    half4 bg = sksl_background.eval(samplePos);
+                    if (mod(uMediaMeta.y, 2.0) < 0.5 && any(notEqual(split, float2(0.0)))) {
+                        bg.r = sksl_background.eval(samplePos + split).r;
+                        bg.b = sksl_background.eval(samplePos - split).b;
+                    }
+                    half3 rgb = min(bg.rgb, half3(bg.a));
+                    if (sat != 0.0 || boost != 0.0) {
+                        half lum = dot(bg.rgb, half3(0.2126, 0.7152, 0.0722));
+                        rgb = min(clamp(half3(lum) + (bg.rgb - half3(lum)) * (1.0 + sat), 0.0, bg.a) * (1.0 + boost), half3(bg.a));
+                    }
                     return layer + half4(rgb, bg.a) * (1.0 - layer.a) * cov;
                 }
                 """);

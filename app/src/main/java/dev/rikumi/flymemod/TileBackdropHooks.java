@@ -459,14 +459,7 @@ final class TileBackdropHooks {
     }
 
     void refresh() {
-        if (batchCompositor != null) {
-            batchCompositor.settingsChanged(java.util.Arrays.asList(tileColorEnabled.getAsBoolean(),
-                    tileLiquidEnabled.getAsBoolean(), notificationColorEnabled.getAsBoolean(),
-                    notificationLiquidEnabled.getAsBoolean(), saturationAmount.getAsDouble(),
-                    notificationSaturation.getAsDouble(), networkStyle.getAsInt(),
-                    corners != null && corners.isEnabled()));
-            batchCompositor.refreshWarmups();
-        }
+        if (batchCompositor != null) batchCompositor.refreshWarmups();
         for (WeakReference<State> reference : states.values()) {
             State state = reference.get();
             if (state != null) state.update();
@@ -532,6 +525,9 @@ final class TileBackdropHooks {
         float previousSaturation = -1;
         float previousBrightnessBoost = -1;
         float previousLiquid = -1;
+        boolean previousMovingGlass;
+        int appliedAlpha = -1;
+        boolean appliedVisible;
         float previousDensity = -1;
         boolean failed;
         boolean drawableRenderable;
@@ -609,6 +605,7 @@ final class TileBackdropHooks {
             previousSaturation = -1;
             previousBrightnessBoost = -1;
             previousLiquid = -1;
+            appliedAlpha = -1;
             previousDensity = -1;
             drawableRenderable = false;
             for(float[] clip:appliedMediaClips)java.util.Arrays.fill(clip,Float.NaN);
@@ -904,9 +901,15 @@ final class TileBackdropHooks {
                     dataChanged = true;
                 }
                 float liquid = liquidOn ? 1f : 0f;
-                if (liquid != previousLiquid) {
-                    synchronized (tileData) { tileData.liquidGlass = liquid; }
+                boolean movingGlass = liquidOn && motion;
+                if (liquid != previousLiquid || movingGlass != previousMovingGlass) {
+                    synchronized (tileData) {
+                        tileData.liquidGlass = liquid;
+                        tileData.movingGlass = movingGlass;
+                    }
                     previousLiquid = liquid;
+                    previousMovingGlass = movingGlass;
+                    if (movingGlass) ShadeMotionBudget.markDeferred();
                     dataChanged = true;
                 }
                 float density = view.getResources().getDisplayMetrics().density;
@@ -915,9 +918,8 @@ final class TileBackdropHooks {
                     previousDensity = density;
                     dataChanged = true;
                 }
-                if (dataChanged && batchCompositor != null) {
-                    batchCompositor.markDirty();
-                }
+                // populateBatch compares the final uniforms on the render thread. A change to
+                // one tile no longer locks the compositor or invalidates unrelated windows.
                 setEffectVisibility(visible,Math.round(Math.max(0f,Math.min(1f,alpha))*255));
                 if (dataChanged && drawableRenderable) {
                     if (!motion) effect.invalidateSelf();
@@ -933,8 +935,10 @@ final class TileBackdropHooks {
             }
         }
         private void setEffectVisibility(boolean visible,int alpha) {
-            effect.setAlpha(alpha);
-            effect.setVisible(visible,false);
+            if (appliedAlpha != alpha) effect.setAlpha(alpha);
+            if (appliedAlpha < 0 || appliedVisible != visible) effect.setVisible(visible,false);
+            appliedAlpha = alpha;
+            appliedVisible = visible;
             boolean renderable=visible && alpha>0;
             if (renderable && !drawableRenderable) {
 

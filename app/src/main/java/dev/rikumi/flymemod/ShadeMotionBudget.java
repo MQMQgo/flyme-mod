@@ -22,9 +22,6 @@ final class ShadeMotionBudget {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArrayList<Runnable> SETTLED_LISTENERS = new CopyOnWriteArrayList<>();
 
-    private static volatile boolean touching;
-    private static volatile boolean centerInTransit;
-    private static volatile boolean panelInTransit;
     private static volatile long motionUntilMs;
     private static volatile boolean settleScheduled;
     private static volatile boolean deferredWorkPending;
@@ -37,7 +34,7 @@ final class ShadeMotionBudget {
     private static final Runnable SETTLE_TASK = () -> {
         settleScheduled = false;
         long now = SystemClock.uptimeMillis();
-        if (touching || centerInTransit || panelInTransit || now < motionUntilMs) {
+        if (now < motionUntilMs) {
             scheduleSettle(Math.max(60L, motionUntilMs - now + 40L));
             return;
         }
@@ -68,11 +65,8 @@ final class ShadeMotionBudget {
         installer.hook("com.android.systemui.shade.NotificationShadeWindowView", "dispatchTouchEvent", chain -> {
             MotionEvent event = (MotionEvent) chain.getArg(0);
             int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-                touching = true;
-                markMotion(FLING_HOLD_MS);
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                touching = false;
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
+                    || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 markMotion(FLING_HOLD_MS);
             }
             return chain.proceed();
@@ -85,13 +79,11 @@ final class ShadeMotionBudget {
         if (panel) {
             changed = Math.abs(fraction - lastPanelFraction) > 0.0005f;
             lastPanelFraction = fraction;
-            panelInTransit = transit;
         } else {
             changed = Math.abs(fraction - lastCenterFraction) > 0.0005f;
             lastCenterFraction = fraction;
-            centerInTransit = transit;
         }
-        if (transit || changed) {
+        if (changed) {
             markMotion(transit ? FLING_HOLD_MS : SETTLE_DELAY_MS);
         }
     }
@@ -122,8 +114,9 @@ final class ShadeMotionBudget {
     }
 
     static boolean isAnimating() {
-        return touching || centerInTransit || panelInTransit
-                || SystemClock.uptimeMillis() < motionUntilMs;
+        // An interrupted split-shade transition can leave the last fraction between endpoints
+        // or lose ACTION_UP. Only fresh input/animation pulses should keep reduced work active.
+        return SystemClock.uptimeMillis() < motionUntilMs;
     }
 
     static long beginFrameIfNeeded() {
