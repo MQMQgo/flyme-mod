@@ -33,7 +33,8 @@ final class SecondaryExpansionHooks {
     private final Field shade, shadeFraction, expansionAnimator, panelQs;
     private final Field qsPanelView, qsMinHeight, qsMaxHeight, tileViewSpec, legacyImpl;
     private final Field[] miniCards;
-    private final Method mode, flow, plugin, expansionFraction, tracking, customizing, notifications, setExpansionHeight;
+    private final CombinedShadeMode layout;
+    private final Method plugin, expansionFraction, tracking, customizing, notifications, setExpansionHeight;
     private final Method pageAt, pageCount;
     private final Class<?> notificationPanelClass, connectivityViewClass;
     private int idFullPanel = -1, idMiniPanel = -1, idConnectivitySlider = -1, idSliderWrapper = -1;
@@ -73,8 +74,7 @@ final class SecondaryExpansionHooks {
         plugin = qs.getMethod("getQs"); tracking = qs.getMethod("isTracking");
         expansionFraction = qs.getMethod("computeExpansionFraction"); customizing = qs.getMethod("isCustomizing");
         notifications = qs.getDeclaredMethod("hasVisibleNotifications"); notifications.setAccessible(true);
-        mode = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor").getMethod("isExpandToQsEnabled");
-        flow = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
         tileLayout = loader.loadClass("com.flyme.systemui.controlcenter.phone.MzQSPanel").getField("mTileLayout");
         Class<?> pages = loader.loadClass("com.flyme.systemui.controlcenter.qs.PagedUnifiedTileLayout");
         pageAt = pages.getMethod("getPageAt", int.class); pageCount = pages.getMethod("getNumPages");
@@ -105,7 +105,7 @@ final class SecondaryExpansionHooks {
     boolean ownsGesture(Object qs) {
         try {
             if (!enabled.getAsBoolean() || qs == null || (Boolean) customizing.invoke(qs)
-                    || !Boolean.TRUE.equals(flow.invoke(mode.invoke(shade.get(qs))))
+                    || !layout.allowsExpansion(shade.get(qs))
                     || shadeFraction.getFloat(qs) <= .07f) {
                 transitions.remove(qs); return false;
             }
@@ -129,11 +129,10 @@ final class SecondaryExpansionHooks {
     void install(HookInstaller installer) {
         installer.hook(QS, "closeQs", chain -> {
             Object qs = chain.getThisObject();
-            RateLimitedSmoother smoother = heightSmoothers.get(qs);
-            if (smoother != null) {
-                View host = (View) qsPanelView.get(qs);
-                smoother.cancel(host);
-            }
+            // A programmatic close may skip the final height update.
+            transitions.remove(qs);
+            RateLimitedSmoother smoother = heightSmoothers.remove(qs);
+            if (smoother != null) smoother.reset();
             Boolean prevSnap = snappingHeight.get();
             snappingHeight.set(Boolean.TRUE);
             try { return chain.proceed(); }
@@ -157,7 +156,7 @@ final class SecondaryExpansionHooks {
                         && expansionAnimator.get(qs) instanceof ValueAnimator anim
                         && anim.isRunning()
                         && !(Boolean) customizing.invoke(qs)
-                        && Boolean.TRUE.equals(flow.invoke(mode.invoke(shade.get(qs))))
+                        && layout.allowsExpansion(shade.get(qs))
                         && ((Boolean) notifications.invoke(qs)
                             || ((Number) expansionFraction.invoke(qs)).floatValue() < .999f)
                         && shadeFraction.getFloat(qs) > .07f) {
@@ -209,7 +208,7 @@ final class SecondaryExpansionHooks {
                     && !Boolean.TRUE.equals(snappingHeight.get())
                     && host != null && host.isAttachedToWindow()
                     && !(Boolean) customizing.invoke(qs)
-                    && Boolean.TRUE.equals(flow.invoke(mode.invoke(shade.get(qs))))
+                    && layout.allowsExpansion(shade.get(qs))
                     && (hasNotif || emptyExpandTransition)
                     && shadeFraction.getFloat(qs) > .07f;
             int minH = qsMinHeight.getInt(qs);
@@ -246,7 +245,7 @@ final class SecondaryExpansionHooks {
                 try {
                     if (shadeFraction.getFloat(currentQs) <= .07f
                             || (Boolean) customizing.invoke(currentQs)
-                            || !Boolean.TRUE.equals(flow.invoke(mode.invoke(shade.get(currentQs))))) {
+                            || !layout.allowsExpansion(shade.get(currentQs))) {
                         currentSmoother.cancel(host);
                         return;
                     }
@@ -265,7 +264,7 @@ final class SecondaryExpansionHooks {
             if (view == null) return chain.proceed();
             settings.accept(view.getContext());
             Panels state = panels.get(owner);
-            boolean active = enabled.getAsBoolean() && Boolean.TRUE.equals(flow.invoke(mode.invoke(implShade.get(owner))));
+            boolean active = enabled.getAsBoolean() && layout.allowsExpansion(implShade.get(owner));
             if (!active && state == null) return chain.proceed();
             View full, mini;
             if (state != null && state.rootView == view && state.full.getParent() != null && state.mini.getParent() != null) {
@@ -433,7 +432,7 @@ final class SecondaryExpansionHooks {
 
     private boolean geometryEnabled(Panels state) throws ReflectiveOperationException {
         Object owner = state.ownerRef.get();
-        return owner != null && enabled.getAsBoolean() && Boolean.TRUE.equals(flow.invoke(mode.invoke(implShade.get(owner))));
+        return owner != null && enabled.getAsBoolean() && layout.allowsExpansion(implShade.get(owner));
     }
 
     int[] expandedGeometry(View mini) {

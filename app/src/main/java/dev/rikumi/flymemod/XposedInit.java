@@ -774,15 +774,8 @@ public final class XposedInit extends XposedModule {
             rebound = new ReboundTimingHooks(() -> combinedPullAnimationEnabled || qsTranslationOriginEnabled);
             rebound.install(
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
-            try {
-                new ShadeCloseTouchReleaseHooks(loader,
-                        (message, error) -> log(Log.ERROR, "FlymeMod", message, error))
-                        .install(loader,
-                                (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
-                                this::deoptimize);
-            } catch (ReflectiveOperationException | RuntimeException error) {
-                log(Log.ERROR, "FlymeMod", "Cannot resolve shade close touch release hooks", error);
-            }
+            // Closing Control Center can leave notifications open in the same window.
+            // Let Flyme manage window touchability, focus and input transfers for both.
             try {
                 new ShadeExpansionRateHooks(loader, this::loadSettings,
                         () -> combinedPullAnimationEnabled || qsTranslationOriginEnabled,

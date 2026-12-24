@@ -19,27 +19,36 @@ final class RateLimitedSmoother {
     private final float epsilon;
     private final float easeTimeSec;
     private boolean initialized;
-    private boolean scheduled;
     private float current;
     private float target;
     private float lastMaxRate;
     private long lastUpdateMs;
-    private WeakReference<View> hostRef = new WeakReference<>(null);
-    private Runnable onStep;
-    private final Runnable tick = new Runnable() {
+    private Frame frame;
+
+    // One token per run. removeCallbacks cannot recall frames already collected
+    // for this vsync, so a stopped run must never reuse the next run's callback.
+    private final class Frame implements Runnable {
+        final WeakReference<View> hostRef;
+        boolean posted;
+        Runnable onStep;
+
+        Frame(View host) { hostRef = new WeakReference<>(host); }
+
         @Override
         public void run() {
-            scheduled = false;
+            if (frame != this || !posted) return;
+            posted = false;
             View host = hostRef.get();
             if (host == null || !host.isAttachedToWindow()) {
-                current = target;
+                cancel(host);
                 return;
             }
-            step(host, lastMaxRate);
+            // step() retires this frame on arrival. Still deliver the final value.
             Runnable callback = onStep;
+            step(host, lastMaxRate);
             if (callback != null) callback.run();
         }
-    };
+    }
 
     RateLimitedSmoother(float epsilon) {
         this(epsilon, DEFAULT_EASE_TIME_SEC);
@@ -51,25 +60,17 @@ final class RateLimitedSmoother {
     }
 
     float update(View host, float nextTarget, float maxRatePerSec, Runnable onFrame) {
-        if (!Float.isFinite(nextTarget) || maxRatePerSec <= 0f) {
+        if (!initialized || !Float.isFinite(nextTarget) || !Float.isFinite(maxRatePerSec)
+                || maxRatePerSec <= 0f || Math.abs(nextTarget - current) <= epsilon
+                || host == null || !host.isAttachedToWindow()) {
             snap(host, Float.isFinite(nextTarget) ? nextTarget : 0f);
             return current;
         }
-        onStep = onFrame;
+        if (frame != null && frame.hostRef.get() != host) cancel(host);
+        if (frame == null) frame = new Frame(host);
+        frame.onStep = onFrame;
         target = nextTarget;
         lastMaxRate = maxRatePerSec;
-        if (!initialized) {
-            initialized = true;
-            current = nextTarget;
-            lastUpdateMs = SystemClock.uptimeMillis();
-            return current;
-        }
-        if (Math.abs(target - current) <= epsilon) {
-            current = target;
-            cancel(host);
-            lastUpdateMs = SystemClock.uptimeMillis();
-            return current;
-        }
         step(host, maxRatePerSec);
         return current;
     }
@@ -77,7 +78,7 @@ final class RateLimitedSmoother {
     private void step(View host, float maxRatePerSec) {
         long now = SystemClock.uptimeMillis();
         float dt;
-        if (!scheduled && (lastUpdateMs == 0L || now - lastUpdateMs > IDLE_RESET_MS)) {
+        if (!frame.posted && (lastUpdateMs == 0L || now - lastUpdateMs > IDLE_RESET_MS)) {
             dt = INITIAL_STEP_DT_SEC;
             lastUpdateMs = now;
         } else if (now <= lastUpdateMs) {
@@ -106,20 +107,9 @@ final class RateLimitedSmoother {
             }
             current += Math.copySign(delta, diff);
         }
-        schedule(host);
-    }
-
-    private void schedule(View host) {
-        if (host == null || !host.isAttachedToWindow()) return;
-        View previous = hostRef.get();
-        if (previous != null && previous != host && scheduled) {
-            previous.removeCallbacks(tick);
-            scheduled = false;
-        }
-        hostRef = new WeakReference<>(host);
-        if (!scheduled) {
-            scheduled = true;
-            host.postOnAnimation(tick);
+        if (!frame.posted) {
+            frame.posted = true;
+            host.postOnAnimation(frame);
         }
     }
 
@@ -132,11 +122,16 @@ final class RateLimitedSmoother {
     }
 
     void cancel(View host) {
-        if (scheduled) {
-            View prev = hostRef.get();
-            if (prev != null) prev.removeCallbacks(tick);
-            if (host != null && host != prev) host.removeCallbacks(tick);
-            scheduled = false;
+        // An aborted close has no remaining destination for onFlingEnd to flush.
+        target = current;
+        Frame previous = frame;
+        frame = null;
+        if (previous == null) return;
+        previous.onStep = null;
+        if (previous.posted) {
+            View owner = previous.hostRef.get();
+            if (owner == null) owner = host;
+            if (owner != null) owner.removeCallbacks(previous);
         }
     }
 
@@ -146,11 +141,10 @@ final class RateLimitedSmoother {
         current = 0f;
         target = 0f;
         lastUpdateMs = 0L;
-        onStep = null;
     }
 
     boolean isSettling() {
-        return initialized && (scheduled || Math.abs(target - current) > epsilon);
+        return frame != null;
     }
 
     float current() {

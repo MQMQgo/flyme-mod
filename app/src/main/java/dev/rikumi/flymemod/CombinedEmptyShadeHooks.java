@@ -20,7 +20,8 @@ final class CombinedEmptyShadeHooks {
     private final BooleanSupplier alwaysCollapsedEnabled;
     private final BiConsumer<String, Throwable> log;
     private final Class<?> centralSurfaceUtil, notifStatsType;
-    private final Method dependencyGet, centralForUtil, panelForSurfaces, isCombinedMode, modeValue, flingQs, notifCount;
+    private final CombinedShadeMode layout;
+    private final Method dependencyGet, centralForUtil, panelForSurfaces, flingQs, notifCount;
     private final Field expandedFraction, expandedHeight, barState, panelView, shadeInteractor, qsController;
     private final Field stackController, closeHandler, closeRunnable, notifStats, stackView, clearInProgress, mediaDismiss;
     private final Field expansionAnimator, animatorExpand, qsBarState, qsShadeInteractor, qsPanelView, qsExpansionHeight;
@@ -45,8 +46,6 @@ final class CombinedEmptyShadeHooks {
         centralForUtil = centralSurfaceUtil.getMethod("getCentralSurfacesImpl");
         Class<?> centralImpl = loader.loadClass("com.android.systemui.statusbar.phone.CentralSurfacesImpl");
         Class<?> panel = loader.loadClass(PANEL);
-        Class<?> shadeInteractorClass = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor");
-        Class<?> flowClass = loader.loadClass("kotlinx.coroutines.flow.StateFlow");
         Class<?> qsControllerClass = loader.loadClass(QS);
         dependencyGet = dependency.getMethod("get", Class.class);
         panelForSurfaces = centralImpl.getMethod("getNotificationPanelViewController");
@@ -88,8 +87,7 @@ final class CombinedEmptyShadeHooks {
         setExpansionHeight = qsControllerClass.getMethod("setExpansionHeight", float.class);
         notifStatsType = loader.loadClass("com.android.systemui.statusbar.notification.data.model.NotifStats");
         notifCount = notifStatsType.getMethod("getNumActiveNotifs");
-        isCombinedMode = shadeInteractorClass.getMethod("isExpandToQsEnabled");
-        modeValue = flowClass.getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
         flingQs = qsControllerClass.getMethod("flingQs", float.class, int.class, Runnable.class, boolean.class);
         dependencyGet.setAccessible(true);
     }
@@ -287,7 +285,7 @@ final class CombinedEmptyShadeHooks {
         try {
             if (panel == null || barState.getInt(panel) != 0) return false;
             Object interactor = shadeInteractor.get(panel);
-            return interactor != null && Boolean.TRUE.equals(modeValue.invoke(isCombinedMode.invoke(interactor)));
+            return layout.allowsExpansion(interactor);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
         }
@@ -297,7 +295,7 @@ final class CombinedEmptyShadeHooks {
         try {
             if (qs == null || qsBarState.getInt(qs) != 0) return false;
             Object interactor = qsShadeInteractor.get(qs);
-            return interactor != null && Boolean.TRUE.equals(modeValue.invoke(isCombinedMode.invoke(interactor)));
+            return layout.allowsExpansion(interactor);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return false;
         }
@@ -346,7 +344,7 @@ final class CombinedEmptyShadeHooks {
 
             if (barState.getInt(panel) != 0 || expandedFraction.getFloat(panel) <= 0f) return null;
             Object interactor = shadeInteractor.get(panel);
-            return Boolean.TRUE.equals(modeValue.invoke(isCombinedMode.invoke(interactor))) ? panel : null;
+            return layout.allowsExpansion(interactor) ? panel : null;
         } catch (ReflectiveOperationException | RuntimeException e) {
             log.accept("Cannot inspect merged notification panel state", e);
             return null;

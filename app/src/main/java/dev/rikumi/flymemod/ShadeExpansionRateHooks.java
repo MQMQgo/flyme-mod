@@ -42,7 +42,7 @@ final class ShadeExpansionRateHooks {
     private final Field panelView, panelBarState, panelFilter, panelHeadsUpPinned;
     private final Field panelFlinging, panelHeightAnim, panelMzHeightAnim, panelInteractor, panelExpandedHeight;
     private final Method panelTracking, panelMaxDistance, panelMaxHeight, panelSetHeight;
-    private final Method expandToQsEnabled, flowValue;
+    private final CombinedShadeMode layout;
 
     private final Map<Object, RateLimitedSmoother> centerSmoothers = new WeakHashMap<>();
     private final Map<Object, RateLimitedSmoother> panelSmoothers = new WeakHashMap<>();
@@ -80,9 +80,7 @@ final class ShadeExpansionRateHooks {
         panelMaxDistance = method(panel, "getMaxPanelTransitionDistance");
         panelMaxHeight = optionalMethod(panel, "getMaxPanelHeight");
         panelSetHeight = method(panel, "setExpandedHeightInternal", float.class);
-        expandToQsEnabled = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor")
-                .getMethod("isExpandToQsEnabled");
-        flowValue = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
     }
 
     void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
@@ -370,7 +368,7 @@ final class ShadeExpansionRateHooks {
         if (panelBarState.getInt(panel) != 0) return false;
         if (panelFilter != null && panelFilter.getBoolean(panel)) return false;
         if (panelHeadsUpPinned != null && panelHeadsUpPinned.getBoolean(panel)) return false;
-        return Boolean.TRUE.equals(flowValue.invoke(expandToQsEnabled.invoke(panelInteractor.get(panel))));
+        return layout.allowsExpansion(panelInteractor.get(panel));
     }
 
     private boolean isPanelInteractive(Object panel) throws ReflectiveOperationException {

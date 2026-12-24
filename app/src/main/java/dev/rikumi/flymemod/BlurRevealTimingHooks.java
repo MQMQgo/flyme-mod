@@ -21,7 +21,7 @@ final class BlurRevealTimingHooks {
     private final BooleanSupplier enabled;
     private final Map<Object, State> states = new WeakHashMap<>();
     private final ThreadLocal<Boolean> writing = new ThreadLocal<>();
-    private final Method combined, value;
+    private final CombinedShadeMode layout;
     private final Field shade;
     private final Method panelSetter, panelBarState;
     private final Method centerSetter, centerVisible, keyguardShowing;
@@ -44,9 +44,7 @@ final class BlurRevealTimingHooks {
         centerKeyguard = center.getField("mKeyguardStateController");
         keyguardShowing = loader.loadClass("com.android.systemui.statusbar.policy.KeyguardStateController")
                 .getMethod("isShowing");
-        combined = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor")
-                .getMethod("isExpandToQsEnabled");
-        value = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
     }
 
     void deoptimizeWriters(ClassLoader loader, Consumer<Method> deoptimize) throws ClassNotFoundException {
@@ -82,7 +80,7 @@ final class BlurRevealTimingHooks {
                 boolean active = enabled.getAsBoolean()
                         && (panel ? (Integer) barState.invoke(owner) == 0
                             : !(Boolean) showing.invoke(keyguard.get(owner)) || (Boolean) visible.invoke(owner))
-                        && (!panel || Boolean.TRUE.equals(value.invoke(combined.invoke(shade.get(owner)))));
+                        && (!panel || layout.allowsExpansion(shade.get(owner)));
                 State state = states.computeIfAbsent(owner, ignored -> new State());
                 state.active = active;
                 if (active && state.rowDriven) return chain.proceed();
@@ -119,7 +117,7 @@ final class BlurRevealTimingHooks {
                     return panel ? chain.proceed() : chain.proceed(new Object[]{0f});
                 }
                 if (!state.active || !enabled.getAsBoolean()
-                        || (panel && !Boolean.TRUE.equals(value.invoke(combined.invoke(shade.get(owner)))))) {
+                        || (panel && !layout.allowsExpansion(shade.get(owner)))) {
                     cancelExit(state);
                     state.lastApplied = (Float) chain.getArg(0);
                     return chain.proceed();
@@ -198,7 +196,7 @@ final class BlurRevealTimingHooks {
 
                     if (state != null && state.active && state.exitAnimator != null
                             && enabled.getAsBoolean() && (Integer) barState.invoke(owner) == 0
-                            && Boolean.TRUE.equals(value.invoke(combined.invoke(shade.get(owner))))) return null;
+                            && layout.allowsExpansion(shade.get(owner))) return null;
                     if (state != null) reset(state);
                     return chain.proceed();
                 });
@@ -247,7 +245,7 @@ final class BlurRevealTimingHooks {
         try {
             if (!enabled.getAsBoolean()) return;
             if (panel ? (Integer) panelBarState.invoke(owner) != 0
-                    || !Boolean.TRUE.equals(value.invoke(combined.invoke(shade.get(owner))))
+                    || !layout.allowsExpansion(shade.get(owner))
                     : (Boolean) keyguardShowing.invoke(centerKeyguard.get(owner))
                         && !(Boolean) centerVisible.invoke(owner)) return;
             State state = states.computeIfAbsent(owner, ignored -> new State());
@@ -267,7 +265,7 @@ final class BlurRevealTimingHooks {
         State state = states.get(owner);
         return owner != null && state != null && state.active && state.rowDriven
                 && enabled.getAsBoolean() && (Integer) panelBarState.invoke(owner) == 0
-                && Boolean.TRUE.equals(value.invoke(combined.invoke(shade.get(owner))));
+                && layout.allowsExpansion(shade.get(owner));
     }
 
     private void startExit(Object owner, Method setter, State state) {

@@ -40,7 +40,8 @@ final class RowRevealHooks {
     private final Field separateHeader, separateStatusBar, combinedHeader, combinedStatusBar;
     private final Field miniNetwork, miniSliders, nativeScale;
     private final Field notificationStack, shadeInteractor;
-    private final Method combinedMode, flowValue, notificationTop;
+    private final CombinedShadeMode layout;
+    private final Method notificationTop;
     private final ThreadLocal<View> currentNotifications = new ThreadLocal<>();
     private final ThreadLocal<NotificationRegion> currentNotificationRegion = new ThreadLocal<>();
     private final Class<?> tileType;
@@ -100,9 +101,7 @@ final class RowRevealHooks {
         Class<?> panel = loader.loadClass("com.android.systemui.shade.NotificationPanelViewController");
         notificationStack = field(panel, "mNotificationStackScrollLayout");
         shadeInteractor = field(panel, "mShadeInteractor");
-        combinedMode = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor")
-                .getMethod("isExpandToQsEnabled");
-        flowValue = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
         notificationTop = notificationStack.getType().getMethod("getTopPadding");
     }
 
@@ -232,10 +231,11 @@ final class RowRevealHooks {
             installer.hook(name, "onTrackingStopped", chain -> {
                 Object owner = chain.getThisObject();
                 Reveal reveal = reveals.get(owner);
-                if (active(owner, separate) && reveal != null && reveal.gesture
-                        && (separate || !secondaryOwner.test(owner))) {
-                    request(owner, reveal, (Boolean) chain.getArg(0), separate);
+                if (active(owner, separate) && reveal != null && reveal.gesture) {
                     reveal.gesture = false;
+                    if (separate || !secondaryOwner.test(owner)) {
+                        request(owner, reveal, (Boolean) chain.getArg(0), separate);
+                    }
                 }
                 return chain.proceed();
             }, boolean.class);
@@ -251,35 +251,27 @@ final class RowRevealHooks {
         }
 
         for (String owner : new String[]{CENTER, SHADE}) {
-            int contentIndex = owner.equals(CENTER) ? 1 : 0;
-            installer.hook(owner, "startExpandAnimator", chain -> {
-                Object ownerObject = chain.getThisObject();
-                boolean separate = owner.equals(CENTER);
-                if (active(ownerObject, separate)) {
-                    Reveal reveal = reveals.computeIfAbsent(ownerObject, ignored -> new Reveal());
-                    if (!reveal.gesture && !reveal.settling) request(ownerObject, reveal, true, separate);
-                }
-                AlphaSeed previous = alphaSeed.get();
-                Float progress = rawAlpha.get(chain.getThisObject());
-                if (enabled.getAsBoolean() && progress != null) alphaSeed.set(new AlphaSeed(contentIndex, progress));
-                else alphaSeed.remove();
-                try { return chain.proceed(); }
-                finally { if (previous == null) alphaSeed.remove(); else alphaSeed.set(previous); }
-            });
-            installer.hook(owner, "startCollapseAnimator", chain -> {
-                Object ownerObject = chain.getThisObject();
-                boolean separate = owner.equals(CENTER);
-                if (active(ownerObject, separate)) {
-                    Reveal reveal = reveals.computeIfAbsent(ownerObject, ignored -> new Reveal());
-                    if (!reveal.gesture && !reveal.settling) request(ownerObject, reveal, false, separate);
-                }
-                AlphaSeed previous = alphaSeed.get();
-                Float progress = rawAlpha.get(chain.getThisObject());
-                if (enabled.getAsBoolean() && progress != null) alphaSeed.set(new AlphaSeed(contentIndex, progress));
-                else alphaSeed.remove();
-                try { return chain.proceed(); }
-                finally { if (previous == null) alphaSeed.remove(); else alphaSeed.set(previous); }
-            }, owner.equals(CENTER) ? new Class<?>[]{float.class} : new Class<?>[0]);
+            boolean separate = owner.equals(CENTER);
+            int contentIndex = separate ? 1 : 0;
+            for (boolean opening : new boolean[]{true, false}) {
+                String method = opening ? "startExpandAnimator" : "startCollapseAnimator";
+                installer.hook(owner, method, chain -> {
+                    Object target = chain.getThisObject();
+                    boolean ownsAnimation = active(target, separate);
+                    if (ownsAnimation) {
+                        Reveal reveal = reveals.computeIfAbsent(target, ignored -> new Reveal());
+                        if (!reveal.gesture && !reveal.settling) request(target, reveal, opening, separate);
+                    }
+                    // A native notification animation may begin inside a Control Center
+                    // transition. Never seed it with our previous panel's alpha.
+                    AlphaSeed previous = alphaSeed.get();
+                    Float progress = ownsAnimation ? rawAlpha.get(target) : null;
+                    if (progress != null) alphaSeed.set(new AlphaSeed(contentIndex, progress));
+                    else alphaSeed.remove();
+                    try { return chain.proceed(); }
+                    finally { if (previous == null) alphaSeed.remove(); else alphaSeed.set(previous); }
+                }, separate && !opening ? new Class<?>[]{float.class} : new Class<?>[0]);
+            }
         }
         installer.hook(ValueAnimator.class.getName(), "ofFloat", chain -> {
             AlphaSeed seed = alphaSeed.get();
@@ -314,8 +306,8 @@ final class RowRevealHooks {
         installer.hook(SHADE, "setAnimationAlpha", chain -> {
             Object panel = chain.getThisObject();
             float input = (Float) chain.getArg(0);
-            rememberAlpha(panel, input);
             if (!active(panel, false)) { retire(panel); return chain.proceed(); }
+            rememberAlpha(panel, input);
             Reveal reveal = visual(panel, input, false);
 
             if (reveal.hasApplied && !Boolean.TRUE.equals(writingReveal.get())) return null;
@@ -366,6 +358,7 @@ final class RowRevealHooks {
     }
 
     private void retire(Object owner) {
+        rawAlpha.remove(owner);
         Reveal reveal = reveals.get(owner);
         if (reveal == null) return;
         reveals.values().removeIf(value -> value == reveal);
@@ -452,8 +445,7 @@ final class RowRevealHooks {
     }
     private boolean active(Object owner, boolean separate) throws ReflectiveOperationException {
         settings.accept(context(owner, separate));
-        return enabled.getAsBoolean() && (separate || Boolean.TRUE.equals(
-                flowValue.invoke(combinedMode.invoke(shadeInteractor.get(owner)))));
+        return enabled.getAsBoolean() && (separate || layout.allowsExpansion(shadeInteractor.get(owner)));
     }
     private Reveal visual(Object owner, float input, boolean separate) throws ReflectiveOperationException {
         Reveal reveal = reveals.computeIfAbsent(owner, ignored -> new Reveal());

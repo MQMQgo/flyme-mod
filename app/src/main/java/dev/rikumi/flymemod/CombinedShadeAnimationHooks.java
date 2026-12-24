@@ -40,7 +40,8 @@ final class CombinedShadeAnimationHooks {
     private final Field view, qs, interactor, fraction, closedOnDown, filter, expand, collapse;
     private final Field initialY, pointer, touchSlop, flinging, legacyImpl, qsConflicting;
     private final Method tracking, closing, maxHeight, alpha, getQs, getContainer, translation, qsSetTracking;
-    private final Method expandEnabled, flowValue, damping;
+    private final CombinedShadeMode layout;
+    private final Method damping;
     private final Method instantCollapse, cancelSpring;
     private final Method eventTouchSlop;
 
@@ -93,9 +94,7 @@ final class CombinedShadeAnimationHooks {
         getContainer = method(quickSettings, "getContainer");
         translation = method(quickSettings, "setQSTranslationY", float.class);
         cancelSpring = loader.loadClass("com.android.systemui.plugins.qs.QS").getMethod("cancelQsHeaderAnimator");
-        expandEnabled = loader.loadClass("com.android.systemui.shade.domain.interactor.ShadeInteractor")
-                .getMethod("isExpandToQsEnabled");
-        flowValue = loader.loadClass("kotlinx.coroutines.flow.StateFlow").getMethod("getValue");
+        layout = new CombinedShadeMode(loader);
         damping = loader.loadClass("com.flyme.systemui.utils.SystemUICommonUtils")
                 .getMethod("getDampingInterpolation", float.class);
     }
@@ -114,7 +113,7 @@ final class CombinedShadeAnimationHooks {
         Object panel = gesture.panel.get();
         try {
             snapTranslation(quickSettings, 0f);
-            if (panel != null) alpha.invoke(panel, 1f);
+            if (panel != null) restoreAlpha(panel);
         } catch (ReflectiveOperationException error) {
             log.accept("Cannot release first expansion visuals", error);
         }
@@ -307,7 +306,7 @@ final class CombinedShadeAnimationHooks {
                     && f >= .999f && !(Boolean) tracking.invoke(panel)) {
                 gestures.remove(quickSettings);
                 writeTranslation(quickSettings, 0f);
-                alpha.invoke(panel, 1f);
+                restoreAlpha(panel);
             }
             return result;
         });
@@ -395,7 +394,7 @@ final class CombinedShadeAnimationHooks {
                     && (gesture == null || (!gesture.originFixed && !gesture.minimumDuration)) && !(Boolean) chain.getArg(1)
                     && (Float) chain.getArg(0) < 0f && (Boolean) tracking.invoke(panel)
                     && !closedOnDown.getBoolean(panel) && !filter.getBoolean(panel)
-                    && Boolean.TRUE.equals(flowValue.invoke(expandEnabled.invoke(interactor.get(panel))))) {
+                    && isCombined(panel)) {
 
                 instantCollapse.invoke(panel);
                 Object quickSettings = qs.get(panel);
@@ -435,9 +434,7 @@ final class CombinedShadeAnimationHooks {
         installer.hook(PANEL, "updateHeightAnimation", chain -> {
             Object panel = chain.getThisObject();
             settings.accept(((View) view.get(panel)).getContext());
-            // isExpandToQsEnabled already requires classics mode, SHADE and enabled QS.
-            if (!enabled.getAsBoolean() || filter.getBoolean(panel)
-                    || !Boolean.TRUE.equals(flowValue.invoke(expandEnabled.invoke(interactor.get(panel))))) {
+            if (!enabled.getAsBoolean() || filter.getBoolean(panel) || !isCombined(panel)) {
                 return chain.proceed();
             }
             Object quickSettings = qs.get(panel);
@@ -598,7 +595,7 @@ final class CombinedShadeAnimationHooks {
     }
 
     private boolean isCombined(Object panel) throws ReflectiveOperationException {
-        return Boolean.TRUE.equals(flowValue.invoke(expandEnabled.invoke(interactor.get(panel))));
+        return layout.allowsExpansion(interactor.get(panel));
     }
 
     private void clearQsTrackingState(Object quickSettings) {
@@ -656,6 +653,11 @@ final class CombinedShadeAnimationHooks {
         return fallback;
     }
 
+    private void restoreAlpha(Object panel) throws ReflectiveOperationException {
+        snapAlphaSmoother(panel, 1f);
+        alpha.invoke(panel, 1f);
+    }
+
     private void snapAlphaSmoother(Object panel, float value) {
         RateLimitedSmoother smoother = alphaSmoothers.get(panel);
         if (smoother == null) return;
@@ -677,12 +679,17 @@ final class CombinedShadeAnimationHooks {
         WeakReference<Object> panelRef = new WeakReference<>(panel);
         float smoothed = smoother.update(host, targetAlpha, MAX_ALPHA_RATE, () -> {
             Object currentPanel = panelRef.get();
-            if (currentPanel == null || !enabled.getAsBoolean()) {
+            try {
+                if (currentPanel == null || !enabled.getAsBoolean()
+                        || gestures.get(qs.get(currentPanel)) != gesture || !isCombined(currentPanel)) {
+                    smoother.cancel(host);
+                    return;
+                }
+                alpha.invoke(currentPanel, smoother.current());
+            } catch (ReflectiveOperationException error) {
                 smoother.cancel(host);
-                return;
+                log.accept("Cannot update notification shade alpha", error);
             }
-            try { alpha.invoke(currentPanel, smoother.current()); }
-            catch (ReflectiveOperationException ignored) {}
         });
         gesture.alpha = smoothed;
         alpha.invoke(panel, smoothed);
@@ -744,7 +751,8 @@ final class CombinedShadeAnimationHooks {
     }
 
     private void startPositionAnimator(Object panel, Object quickSettings, Gesture gesture) throws ReflectiveOperationException {
-
+        // The position animator now owns alpha as well as translation.
+        snapAlphaSmoother(panel, gesture.releaseAlpha);
         float target = gesture.expanding ? 0f : Math.min(0f, gesture.releaseTranslation);
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
         ValueAnimator previousAnimator = gesture.positionAnimator;
@@ -782,7 +790,7 @@ final class CombinedShadeAnimationHooks {
                         // native onExpandingFinished never leaves QS translated downward.
                         gesture.translation = 0f;
                         writeTranslation(quickSettings, 0f);
-                        alpha.invoke(panel, 1f);
+                        restoreAlpha(panel);
                         if (gesture.nativeFinished
                                 || (fraction.getFloat(panel) >= .999f && !isFlinging(panel))) {
                             gestures.remove(quickSettings);
@@ -826,7 +834,7 @@ final class CombinedShadeAnimationHooks {
             gestures.remove(quickSettings);
             writeTranslation(quickSettings, 0f);
             if (enabled.getAsBoolean() && isCombined(panel) && !filter.getBoolean(panel)) {
-                alpha.invoke(panel, 1f);
+                restoreAlpha(panel);
             }
         }
     }
