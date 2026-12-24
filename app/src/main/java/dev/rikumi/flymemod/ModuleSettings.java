@@ -21,6 +21,9 @@ public final class ModuleSettings {
     public static final String LAUNCHER_HIDE_APP_MENU = "launcher_hide_app_menu";
     public static final String SETTINGS_PAGE_EXTRA = "flymemod_settings_page";
     public static final String NOTIFICATION_CONTOUR = "coloros_notification_contour";
+    public static final String NOTIFICATION_STACK = "notification_stack";
+    public static final String NOTIFICATION_STACK_ALL = "notification_stack_all";
+    public static final String NOTIFICATION_STACK_ANCHOR = "notification_stack_anchor_dp";
     public static final String SECONDARY_EXPANSION_FIX = "combined_secondary_expansion_fix";
     public static final String QS_TRANSLATION_ORIGIN = "control_center_translation_origin_fix";
     public static final String SEPARATE_SHADE_SWIPE = "separate_shade_bidirectional_swipe";

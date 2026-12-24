@@ -103,6 +103,7 @@ public final class XposedInit extends XposedModule {
     private int notificationDarkOpacity = ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT;
     private int notificationCornerPercent = ModuleSettings.TILE_CORNER_PERCENT_DEFAULT;
     private NotificationAppearanceHooks activeNotificationAppearanceHooks;
+    private NotificationStackHooks notificationStack;
     private NotificationRemovalLayerHooks activeNotificationRemovalLayerHooks;
     private boolean notificationReadLayerFixEnabled;
     private boolean nativeNotificationExpansionEnabled;
@@ -677,6 +678,15 @@ public final class XposedInit extends XposedModule {
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
         } catch (ReflectiveOperationException error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve native notification expansion hooks", error);
+        }
+        try {
+            notificationStack = new NotificationStackHooks(loader, this::loadSettings,
+                    () -> controlCenterExpandedFraction > .01f,
+                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
+            notificationStack.install((name, method, hooker, parameters) ->
+                    install(loader, name, method, hooker, parameters), this::deoptimize);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            log(Log.ERROR, "FlymeMod", "Cannot resolve notification stack layout", error);
         }
         try {
             activeHeadsUpWidthHooks = new HeadsUpWidthHooks(loader, this::loadSettings, () -> headsUpWidthEnabled);
@@ -1953,8 +1963,12 @@ public final class XposedInit extends XposedModule {
         ThreadLocal<Boolean> inShadeApplyBlur = new ThreadLocal<>();
         try {
             install(loader, "com.flyme.systemui.controlcenter.phone.CenterController", "setExpandedFraction", chain -> {
+                boolean wasOpen = controlCenterExpandedFraction > .01f;
                 controlCenterExpandedFraction = ((Number) chain.getArg(0)).floatValue();
-                return chain.proceed();
+                Object result = chain.proceed();
+                if (notificationStack != null && wasOpen != (controlCenterExpandedFraction > .01f))
+                    notificationStack.centerChanged();
+                return result;
             }, float.class);
         } catch (RuntimeException | LinkageError ignored) {}
         try {
@@ -3272,6 +3286,7 @@ public final class XposedInit extends XposedModule {
                         LightBackgroundOpacity.effective(legacyNotificationOpacity, true)));
         notificationReadLayerFixEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_READ_LAYER_FIX);
         notificationCustomCornersEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CUSTOM_CORNERS);
+        if (notificationStack != null) notificationStack.configure(snapshot);
         notificationCornerPercent = snapshot.bounded(ModuleSettings.NOTIFICATION_CORNER_PERCENT,
                 ModuleSettings.TILE_CORNER_PERCENT_DEFAULT,
                 ModuleSettings.TILE_CORNER_PERCENT_MIN, ModuleSettings.TILE_CORNER_PERCENT_MAX);
