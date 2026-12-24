@@ -32,8 +32,8 @@ android {
         applicationId 'dev.rikumi.flymemod'
         minSdk 26
         targetSdk 37
-        versionCode 10805
-        versionName '1.8.2-mq.3'
+        versionCode 10806
+        versionName '1.8.2-mq.4'
     }
 
     signingConfigs {
