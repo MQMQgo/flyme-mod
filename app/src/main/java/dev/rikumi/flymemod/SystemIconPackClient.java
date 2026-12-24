@@ -25,6 +25,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 final class SystemIconPackClient {
@@ -65,7 +66,9 @@ final class SystemIconPackClient {
     private static final SharedPreferences.OnSharedPreferenceChangeListener changes=(preferences,key)-> {
         if(ModuleSettings.SYSTEM_ICON_PACK.equals(key)) invalidate();
     };
+    private static final AtomicBoolean refreshQueued = new AtomicBoolean();
     private static final Runnable dispatch=()-> {
+        refreshQueued.set(false);
         ArrayList<LiveIcon> icons;
         synchronized(live) { icons=new ArrayList<>(live); }
         for(LiveIcon icon:icons) icon.refresh();
@@ -88,8 +91,9 @@ final class SystemIconPackClient {
     }
     static void invalidate() { cache.invalidate(); }
     private static void changed() {
-        main.removeCallbacks(dispatch);
-        main.postDelayed(dispatch,32);
+        // A long list of apps may exceed the image cache. Deliver batches as they become
+        // ready instead of repeatedly postponing the first redraw until the last decode.
+        if (refreshQueued.compareAndSet(false, true)) main.postDelayed(dispatch,32);
     }
     static Drawable decorate(Context context,String pkg,String component,int user,int density,Drawable original) {
         return decorate(context,pkg,component,user,density,original,UnaryOperator.identity());
@@ -128,6 +132,7 @@ final class SystemIconPackClient {
         private final Drawable original;
         private final UnaryOperator<Drawable> badge;
         private Bitmap shown;
+        private long shownGeneration = -1;
         private int alpha=255;
         private ColorFilter filter;
         private ColorStateList tint;
@@ -139,7 +144,12 @@ final class SystemIconPackClient {
         }
         void refresh() {
             boolean enabled=settings!=null && settings.getBoolean(ModuleSettings.SYSTEM_ICON_PACK, false);
+            long generation = cache.generation();
+            // A live drawable owns its pixels even after LRU eviction. Re-request them
+            // only when the selection, package list or configuration actually changes.
+            if (enabled && shown != null && shownGeneration == generation) return;
             Bitmap pixels=enabled?lookupBitmap(context,pkg,component,user):null;
+            shownGeneration = generation;
             if(pixels==shown) return;
             shown=pixels;
             Drawable next=null;
@@ -188,18 +198,40 @@ final class SystemIconPackClient {
             Bundle result=context.getContentResolver().call(SystemIconPackStore.URI,"lookup",request.pkg,args);
             if(result==null) return new SystemIconPackCache.Result<>(null,1,1000);
             String file=result.getString("file");
-            if(file==null) return new SystemIconPackCache.Result<>(null,1,result.containsKey("generation")?600000:1000);
-            Bitmap bitmap=images.get(file);
-            if(bitmap==null) {
-                try(InputStream input=context.getContentResolver().openInputStream(SystemIconPackStore.URI.buildUpon().appendEncodedPath(file).build())) {
-                    bitmap=BitmapFactory.decodeStream(input);
+            int density = result.getInt("density");
+            Bitmap bitmap;
+            if (file != null) {
+                bitmap = image(context, file, density);
+            } else if (result.containsKey("mask")) {
+                // The worker may itself run inside Launcher or Settings. Do not feed our
+                // replacement back into the package manager hooks while loading its source.
+                try (NativeScope ignored = nativeScope()) {
+                    Drawable source = IconPackMask.original(context.getPackageManager(), request.pkg, request.component);
+                    bitmap = IconPackMask.compose(source, image(context, result.getString("mask"), density),
+                            image(context, result.getString("back"), density),
+                            image(context, result.getString("front"), density),
+                            result.getFloat("scale"), result.getInt("inset"), density);
                 }
-                if(bitmap==null) return new SystemIconPackCache.Result<>(null,1,1000);
-                bitmap.setDensity(result.getInt("density"));
-                images.put(file,bitmap);
+            } else {
+                return new SystemIconPackCache.Result<>(null,1,result.containsKey("generation")?600000:1000);
             }
+            if (bitmap == null) return new SystemIconPackCache.Result<>(null,1,600000);
             return new SystemIconPackCache.Result<>(bitmap,bitmap.getAllocationByteCount(),600000);
         } catch(Exception | LinkageError unavailable) { return new SystemIconPackCache.Result<>(null,1,1000); }
+    }
+    private static Bitmap image(Context context, String file, int density) throws java.io.IOException {
+        if (file == null) return null;
+        Bitmap bitmap = images.get(file);
+        if (bitmap == null) {
+            try (InputStream input = context.getContentResolver().openInputStream(
+                    SystemIconPackStore.URI.buildUpon().appendEncodedPath(file).build())) {
+                bitmap = BitmapFactory.decodeStream(input);
+            }
+            if (bitmap == null) throw new java.io.IOException("Unreadable icon cache file");
+            bitmap.setDensity(density);
+            images.put(file, bitmap);
+        }
+        return bitmap;
     }
     static Drawable applicationIcon(Context context,ApplicationInfo app) {
         configure(ModuleSettings.preferences(context));

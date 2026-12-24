@@ -23,7 +23,10 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
                     unit = "dp",
                 ),
             ),
-            SwitchItem(ModuleSettings.SYSTEM_ICON_PACK, "系统级应用图标包图标"),
+            SwitchItem(ModuleSettings.SYSTEM_ICON_PACK, "系统级应用图标包图标", children = listOf(
+                SwitchItem(ModuleSettings.SYSTEM_ICON_PACK_MASK, "为未适配的应用添加形状遮罩",
+                    subtitle = "优先使用图标包的遮罩，无法识别统一轮廓时保留原图标", defaultEnabled = true),
+            )),
             SwitchItem(ModuleSettings.FIX_ICON_PACK_PREVIEW, "修复选择图标包图标显示"),
             SwitchItem(ModuleSettings.EDIT_APP_ICON_NAME, "允许长按编辑图标和名称"),
             SwitchItem(ModuleSettings.LAUNCHER_HIDE_APP_MENU, "允许长按隐藏应用",

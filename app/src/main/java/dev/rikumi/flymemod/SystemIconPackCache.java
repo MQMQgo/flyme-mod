@@ -44,6 +44,7 @@ final class SystemIconPackCache<K,V> {
         synchronized(this) { generation++; entries.clear(); bytes=0; }
         changed.run();
     }
+    synchronized long generation() { return generation; }
     private void load(K key,long ticket) {
         boolean stale;
         synchronized(this) {

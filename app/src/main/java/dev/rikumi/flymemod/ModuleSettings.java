@@ -15,6 +15,7 @@ public final class ModuleSettings {
         return Math.max(LAUNCHER_ICON_LABEL_GAP_MIN, Math.min(LAUNCHER_ICON_LABEL_GAP_MAX, value));
     }
     public static final String SYSTEM_ICON_PACK = "system_application_icon_pack";
+    public static final String SYSTEM_ICON_PACK_MASK = "system_application_icon_pack_mask";
     public static final String EDIT_APP_ICON_NAME = "edit_app_icon_name";
     public static final String LOCK_WIDGET_STARTUP_FIX = "lock_widget_startup_fix";
     public static final String LAUNCHER_HIDE_APP_MENU = "launcher_hide_app_menu";

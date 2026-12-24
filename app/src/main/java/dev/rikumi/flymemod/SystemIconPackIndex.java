@@ -23,6 +23,16 @@ final class SystemIconPackIndex {
         if(slash>=0) exact.putIfAbsent(key,drawable);
         first.putIfAbsent(pkg,drawable);
     }
+    boolean contains(String pkg) { return first.containsKey(pkg); }
+    // A small set of distinct resources suffices even for a pack with thousands of aliases.
+    Set<String> sampleNames(int limit) {
+        Set<String> names = new LinkedHashSet<>();
+        for (String drawable : first.values()) {
+            names.add(drawable);
+            if (names.size() >= limit) break;
+        }
+        return names;
+    }
     record App(String defaultIcon,Map<String,String> entrances,String fallback) {
         App { entrances=Collections.unmodifiableMap(new LinkedHashMap<>(entrances)); }
         String forComponent(String requested) {
