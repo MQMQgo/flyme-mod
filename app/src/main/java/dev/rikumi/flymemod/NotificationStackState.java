@@ -3,6 +3,7 @@ package dev.rikumi.flymemod;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.WeakHashMap;
 
 /** Only touch the layout model between StackScrollAlgorithm and SystemUI's own animator. */
 final class NotificationStackState {
@@ -74,11 +75,54 @@ final class NotificationStackState {
     static final class Card extends NotificationStackLayout.Row {
         int childIndex;
         private WeakReference<Object> state;
-        private boolean wasHidden, changed;
+        private boolean wasHidden, changed, clipped;
         private float originalAlpha, originalZ, originalXScale, originalYScale;
         private int originalHeight, originalClip, originalTopClip;
 
         boolean matches(Object viewState) { return state != null && state.get() == viewState; }
+    }
+
+    // ExpandableView.resetViewState() seeds scale from the displayed View, including
+    // intermediate animation values. Track ownership by native state, never by list index.
+    final class PreviewScales {
+        private final WeakHashMap<Object, BaseScale> applied = new WeakHashMap<>();
+
+        void remember(Card card) {
+            if (card.scale >= 1 || !card.changed || card.opacity <= .001f) return;
+            Object state = card.state.get();
+            if (state == null || card.originalXScale <= 0 || card.originalYScale <= 0) return;
+            BaseScale base = applied.get(state);
+            if (base == null) {
+                base = new BaseScale(card.originalXScale, card.originalYScale);
+                applied.put(state, base);
+            }
+            base.minimum = Math.min(base.minimum, card.scale);
+        }
+
+        void afterReset() throws ReflectiveOperationException {
+            if (applied.isEmpty()) return;
+            var iterator = applied.entrySet().iterator();
+            while (iterator.hasNext()) {
+                var entry = iterator.next();
+                Object state = entry.getKey();
+                BaseScale base = entry.getValue();
+                float x = scaleX.read(state) / base.x;
+                float y = scaleY.read(state) / base.y;
+                // Stop once restored or when a different system animation owns the transform.
+                if (x >= 1f || x < base.minimum - .001f || Math.abs(x - y) > .001f) {
+                    iterator.remove();
+                    continue;
+                }
+                scaleX.write(state, base.x);
+                scaleY.write(state, base.y);
+            }
+        }
+    }
+
+    private static final class BaseScale {
+        final float x, y;
+        float minimum = 1;
+        BaseScale(float x, float y) { this.x = x; this.y = y; }
     }
 
     boolean read(Card card, Object state, boolean keyguard) throws ReflectiveOperationException {
@@ -125,13 +169,37 @@ final class NotificationStackState {
         if (card.shelf) {
             hidden.setBoolean(state, false);
             inShelf.setBoolean(state, false);
-            if (clipTop != null && card.originalTopClip > 0) clipTop.setInt(state, 0);
         }
+        if (clipTop != null && (card.shelf || card.previewClip > 0))
+            clipTop.setInt(state, Math.max(card.shelf ? 0 : card.originalTopClip, card.previewClip));
         if (clipBottom != null && card.originalClip > 0)
             clipBottom.setInt(state, Math.round(card.originalClip * progress));
     }
 
+    void clipAtButton(Card card, float bottom) throws ReflectiveOperationException {
+        if (clipBottom == null) return;
+        Object state = card.state.get();
+        if (state == null || hidden.getBoolean(state) || inShelf.getBoolean(state)) return;
+        float scale = card.changed ? card.scale : 1f;
+        float top = card.changed ? card.visualTop() : card.top;
+        int size = card.changed ? card.displayHeight : card.height;
+        int overflow = Math.min(size, (int) Math.ceil(size - (bottom - top) / scale));
+        if (overflow <= 0) return;
+        int before = clipBottom.getInt(state);
+        if (overflow <= before) return;
+        if (!card.changed) {
+            card.originalClip = before;
+            card.clipped = true;
+        }
+        clipBottom.setInt(state, overflow);
+    }
+
     void restore(Card card) throws ReflectiveOperationException {
+        if (card.clipped) {
+            card.clipped = false;
+            Object state = card.state.get();
+            if (state != null) clipBottom.setInt(state, card.originalClip);
+        }
         if (!card.changed) return;
         card.changed = false;
         Object state = card.state.get();
@@ -145,7 +213,7 @@ final class NotificationStackState {
         scaleY.write(state, card.originalYScale);
         height.setInt(state, card.originalHeight);
         inShelf.setBoolean(state, card.shelf);
-        if (clipTop != null && card.shelf) clipTop.setInt(state, card.originalTopClip);
+        if (clipTop != null && (card.shelf || card.previewClip > 0)) clipTop.setInt(state, card.originalTopClip);
         if (clipBottom != null) clipBottom.setInt(state, card.originalClip);
     }
 }

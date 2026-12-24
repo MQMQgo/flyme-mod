@@ -5,14 +5,20 @@ import java.util.List;
 /** Geometry in the stack host's coordinates. Input is SystemUI's freshly computed list. */
 final class NotificationStackLayout {
     static final int DEFAULT_DP = 180, MIN_DP = 80, MAX_DP = 400;
+    static final int PREVIEWS = 2;
 
     static class Row {
-        float top, alpha;
+        float top, alpha, pivotY = Float.NaN;
         int height, collapsed;
         boolean shelf;
 
-        float y, opacity, scale, elevation;
-        int displayHeight;
+        float y, opacity, scale, elevation, contentAlpha;
+        int displayHeight, previewClip;
+
+        float visualTop() {
+            float pivot = Float.isFinite(pivotY) ? pivotY : displayHeight * .5f;
+            return y + pivot * (1f - scale);
+        }
     }
 
     int first = -1, target;
@@ -39,61 +45,90 @@ final class NotificationStackLayout {
                 || bottom - top < 80 * density || range <= 2 || scroll < 0) return false;
         int distance = expandDistance(range, density);
         if (scroll >= distance) return false;
-        float start = top + 8 * density;
-        float anchor = Math.max(start, bottom - density * Math.max(MIN_DP, Math.min(MAX_DP, anchorDp)));
+
+        // Scroll range also includes non-notification content. Only fold actual overflow.
+        Row last = rows.get(count - 1);
+        if (!last.shelf && last.top + scroll + last.height <= bottom + 1f) return false;
+        // A fixed anchor folds short notifications unnecessarily. In normal mode, keep
+        // as many complete rows as fit above the preview, using their resting positions.
         int index = 0;
-        // Use resting positions so the first stacked row does not change halfway through a drag.
-        while (!sinkAll && index < count) {
+        while (!sinkAll && index < count - 2) {
             Row row = rows.get(index);
-            if (row.shelf || row.top + scroll >= anchor - 8 * density) break;
+            if (row.shelf || row.top + scroll + row.height > bottom) break;
             index++;
         }
-        if (index == count) return false;
-        index = Math.min(index, count - 2);
-        // Leave the header and any media controls above the first notification intact.
-        if (sinkAll) start = Math.max(start, rows.get(0).top + scroll);
-        // Make room for a real preview below the first card, including on short landscape hosts.
-        float gap = 6 * density;
-        float room = 16 * density;
-        while (index > 0) {
-            Row previous = rows.get(index - 1);
-            float minimum = previous.top + scroll + previous.height + gap;
-            if (minimum + rows.get(index).collapsed + room <= bottom) {
-                start = Math.max(start, minimum);
+
+        // Keep the front notification at its normal resting position, with its full content.
+        // Move the boundary up by a whole card if there isn't room to show the edges behind it.
+        float frontTop, room;
+        int frontHeight, peeks;
+        while (true) {
+            Row front = rows.get(index);
+            peeks = Math.min(PREVIEWS, count - 1 - index);
+            frontHeight = front.shelf ? front.collapsed : front.height;
+            frontTop = front.top + scroll;
+            if (front.shelf || sinkAll) {
+                float start = top + 8 * density;
+                if (index > 0) {
+                    Row previous = rows.get(index - 1);
+                    start = previous.top + scroll + previous.height + 6 * density;
+                } else if (!front.shelf) start = Math.max(start, frontTop);
+                float anchor = bottom - density * Math.max(MIN_DP, Math.min(MAX_DP, anchorDp));
+                frontTop = sinkAll ? Math.max(start, Math.min(anchor, bottom - frontHeight - 12 * density * peeks))
+                        : start;
+            }
+            room = bottom - frontTop - frontHeight;
+            if (room >= 6 * density) {
+                // A single narrow edge is enough when a second edge would cost a full row.
+                if (room < 12 * density) peeks = 1;
                 break;
             }
+            if (index == 0) return false;
             index--;
         }
-        float available = bottom - rows.get(index).collapsed;
-        if (available - start < room) return false;
-        int peeks = Math.min(2, count - 1 - index);
-        anchor = Math.max(start, Math.min(anchor, available - room * peeks));
-        float step = Math.min(46 * density, (available - anchor) / peeks);
-        target = distance;
+
         first = index;
+        target = distance;
         progress = (float) scroll / distance;
         float folded = (1 - progress) * (1 - progress);
+        float step = Math.min(12 * density, room / peeks);
+        float frontBottom = frontTop + frontHeight;
+        float previousEdge = frontTop;
         hitTop = bottom;
-        hitBottom = start;
+        hitBottom = top;
         for (int i = first; i < count; i++) {
             Row row = rows.get(i);
             int level = i - first;
-            float previewAlpha = clamp(1f - Math.max(0f, level - .25f) * .44f);
+            int depth = Math.min(PREVIEWS, level);
+            float previewAlpha = level > peeks ? 0 : 1f - level * .23f;
             row.opacity = mix(row.alpha, previewAlpha * (row.shelf ? 1f : row.alpha), folded);
-            row.scale = 1f - Math.min(.16f, level * .05f) * folded;
-            row.elevation = Math.max(0, 8 - level * 2) * folded;
-            row.displayHeight = Math.max(1, Math.round(mix(row.height, row.collapsed, folded)));
-            float visualTop = mix(row.top, anchor + level * step, folded);
-            // Android scales around the view center. Keep the visible card edge at the anchor.
-            row.y = visualTop - row.displayHeight * (1f - row.scale) * .5f;
-            if (previewAlpha > 0f && row.opacity > .01f) {
-                hitTop = Math.min(hitTop, visualTop);
-                hitBottom = Math.max(hitBottom, Math.min(bottom, visualTop + row.displayHeight * row.scale));
+            float scale = 1f - depth * .05f;
+            row.scale = mix(1f, scale, folded);
+            row.elevation = Math.max(0, PREVIEWS + 1 - level) * 2 * density * folded;
+            int height = Math.min(frontHeight, row.shelf ? row.collapsed : row.height);
+            row.displayHeight = Math.max(1, Math.round(mix(row.height, height, folded)));
+
+            // Align lower edges, not headers: different message heights must reveal the same strip.
+            float edge = frontBottom + step * (depth == 2 ? 1.8f : depth);
+            float pivot = Float.isFinite(row.pivotY) ? row.pivotY : height * .5f;
+            float foldedY = edge - height * scale - pivot * (1 - scale);
+            row.y = level == 0 && !row.shelf && !sinkAll ? row.top : mix(row.top, foldedY, folded);
+            float visible = row.visualTop();
+            float lowerEdge = visible + row.displayHeight * row.scale;
+            float exposed = lowerEdge - Math.max(visible, previousEdge);
+            if (level == 0) row.contentAlpha = 1;
+            else if (scroll == 0) row.contentAlpha = 0;
+            else row.contentAlpha = Math.max(0, Math.min(1, (exposed - step) / (.55f * row.displayHeight * row.scale)));
+            row.previewClip = level == 0 ? 0 : Math.max(0, Math.min(row.displayHeight,
+                    (int) ((previousEdge - visible - 6 * density) / row.scale)));
+            previousEdge = lowerEdge;
+            if (level <= peeks && row.opacity > .01f) {
+                hitTop = Math.min(hitTop, visible + row.previewClip * row.scale);
+                hitBottom = Math.max(hitBottom, Math.min(bottom, previousEdge));
             }
         }
         return true;
     }
 
     private static float mix(float from, float to, float t) { return from + (to - from) * t; }
-    private static float clamp(float x) { return Math.max(0f, Math.min(1f, x)); }
 }

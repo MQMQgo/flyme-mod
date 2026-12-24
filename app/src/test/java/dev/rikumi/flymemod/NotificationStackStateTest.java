@@ -13,8 +13,50 @@ public final class NotificationStackStateTest {
         int height = 90, clipBottomAmount = 8, clipTopAmount = 22;
         boolean inShelf, hideSensitive = true;
     }
+    private static void resetFromRenderedView(NotificationStackState access) throws Exception {
+        var tracker = access.new PreviewScales();
+        var state = new NativeState();
+        var row = new NotificationStackState.Card();
+        state.scaleX = state.scaleY = 1;
+        float viewScale = 1;
+        for (int pass = 0; pass < 200; pass++) {
+            access.restore(row);
+            // SystemUI seeds the next model with scale read from the last displayed view.
+            state.scaleX = state.scaleY = viewScale;
+            tracker.afterReset();
+            assert state.scaleX == 1 && state.scaleY == 1;
+            assert access.read(row, state, true);
+            row.y = 530;
+            row.displayHeight = state.height;
+            row.opacity = .8f;
+            row.previewClip = 65;
+            row.scale = pass % 2 == 0 ? .95f : .90f;
+            access.apply(row, 0);
+            tracker.remember(row);
+            assert state.scaleX == row.scale && state.scaleY == row.scale;
+            assert state.clipTopAmount == 65 && state.hideSensitive;
+            viewScale = state.scaleX;
+        }
+        access.restore(row);
+        for (float scale : new float[]{.9f, .946f, .98f, 1f}) {
+            state.scaleX = state.scaleY = scale;
+            tracker.afterReset();
+            assert state.scaleX == 1 && state.scaleY == 1;
+        }
+        state.scaleX = .97f;
+        tracker.afterReset();
+        assert state.scaleX == .97f && state.scaleY == 1f;
+        assert state.clipTopAmount == 22 && state.clipBottomAmount == 8;
+        assert access.read(row, state, true);
+        access.clipAtButton(row, 590);
+        assert state.clipBottomAmount == 30;
+        access.restore(row);
+        assert state.clipBottomAmount == 8;
+    }
+
     public static void main(String[] args) throws Exception {
         var access = new NotificationStackState(NativeState.class);
+        resetFromRenderedView(access);
         var row = new NotificationStackState.Card();
         NativeState original = new NativeState();
         original.hidden = true;
@@ -50,6 +92,6 @@ public final class NotificationStackStateTest {
         assert !original.hidden && original.getAlpha() == .8f;
         ((Base) original).gone = true;
         assert !access.read(row, original, false);
-        System.out.println("PASS: stack state restoration, privacy, clipping and 500 incremental resets");
+        System.out.println("PASS: preview scale feedback, privacy, clear button and 500 incremental resets");
     }
 }

@@ -157,7 +157,7 @@ public final class SettingsProvider extends ContentProvider {
         row.put(ModuleSettings.NOTIFICATION_STACK_ANCHOR, Math.max(NotificationStackLayout.MIN_DP,
                 Math.min(NotificationStackLayout.MAX_DP, prefs.getInt(ModuleSettings.NOTIFICATION_STACK_ANCHOR,
                         NotificationStackLayout.DEFAULT_DP))));
-        row.put(ModuleSettings.NOTIFICATION_STACK_ALL, prefs.getBoolean(ModuleSettings.NOTIFICATION_STACK_ALL, true) ? 1 : 0);
+        row.put(ModuleSettings.NOTIFICATION_STACK_ALL, prefs.getBoolean(ModuleSettings.NOTIFICATION_STACK_ALL, false) ? 1 : 0);
         row.put(ModuleSettings.TILE_CORNER_PERCENT, Math.max(ModuleSettings.TILE_CORNER_PERCENT_MIN, Math.min(ModuleSettings.TILE_CORNER_PERCENT_MAX,
                 prefs.getInt(ModuleSettings.TILE_CORNER_PERCENT, ModuleSettings.TILE_CORNER_PERCENT_DEFAULT))));
         row.put(ModuleSettings.TILE_BACKGROUND_SATURATION, Math.max(ModuleSettings.TILE_BACKGROUND_SATURATION_MIN,

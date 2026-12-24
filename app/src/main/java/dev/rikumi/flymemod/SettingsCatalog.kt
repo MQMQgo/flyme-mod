@@ -253,14 +253,15 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
         )),
         SettingsGroup("通知中心设置", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_STACK, "通知堆叠",
-                subtitle = "通知溢出时在底部堆叠，轻点或上滑展开。滑块调节堆叠锚定高度",
-                slider = SliderSpec(
-                    ModuleSettings.NOTIFICATION_STACK_ANCHOR, NotificationStackLayout.DEFAULT_DP,
-                    NotificationStackLayout.MIN_DP, NotificationStackLayout.MAX_DP, unit = "dp", step = 5,
-                ),
+                subtitle = "只堆叠底部放不下的通知，轻点或上滑展开",
                 children = listOf(
                     SwitchItem(ModuleSettings.NOTIFICATION_STACK_ALL, "整组沉底",
-                        subtitle = "关闭后，锚点上方的通知保持原位", defaultEnabled = true),
+                        subtitle = "仅在解锁后的通知中心生效，滑块调节整组通知的堆叠起点",
+                        slider = SliderSpec(
+                            ModuleSettings.NOTIFICATION_STACK_ANCHOR, NotificationStackLayout.DEFAULT_DP,
+                            NotificationStackLayout.MIN_DP, NotificationStackLayout.MAX_DP, unit = "dp", step = 5,
+                        ),
+                    ),
                 ),
             ),
             CustomItem("disable_notification_bubbles") { NotificationBubblesPreference() },
