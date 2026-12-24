@@ -14,7 +14,7 @@ README 格式与更新要求：
 
 本分支基于 [Flyme Mod](https://github.com/rikumi/flyme-mod/) 精简，保留桌面、控制中心、通知中心与状态栏功能。Wi-Fi、移动信号和电池显示交给 [FlymeDuo](https://github.com/MQMQgo/FlymeDuo)，挖孔区域的通知与充电提示交给 [FlymeIsland](https://github.com/MQMQgo/FlymeIsland)。两个模块均为可选项。
 
-[下载个人版 APK](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.2) · 从个人版升级可直接覆盖安装，重启手机后生效。与上游同包名，签名不同。首次从上游切换前请导出设置，卸载旧版后安装，再到 LSPosed 启用模块并检查作用域。
+[下载个人版 APK](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.3) · 从个人版升级可直接覆盖安装，重启手机后生效。与上游同包名，签名不同。首次从上游切换前请导出设置，卸载旧版后安装，再到 LSPosed 启用模块并检查作用域。
 
 <img width="4450" height="2499" alt="image" src="https://github.com/user-attachments/assets/62329c74-caad-49a8-96f7-553ab2faa654" />
 
@@ -46,6 +46,7 @@ AI 产生的代码可能无法完全符合开发者预期，请在使用前自�
 - 增加图标与名称间距
 - 允许编辑图标和名称
 - 系统级应用图标包图标
+- 为未适配的应用添加形状遮罩
 - 修复选择图标包图标显示
 - 允许隐藏应用
 
@@ -176,6 +177,8 @@ AI 产生的代码可能无法完全符合开发者预期，请在使用前自�
 
 #### 通知中心设置
 
+- 通知堆叠
+- 整组沉底
 - 禁用通知气泡
 - 通知侧滑删除分段动画
 - 增加浮动通知宽度
