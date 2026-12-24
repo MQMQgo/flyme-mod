@@ -1,87 +1,28 @@
-name: Build & Release
+name: Build personal APKs
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: flyme-mod-release
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  build-and-release:
+  build:
+    if: github.repository == 'MQMQgo/flyme-mod' && github.ref == 'refs/heads/personal'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (with tags)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: main
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Compute next version
-        id: version
-        shell: python
-        run: |
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
-
-          path = Path('app/build.gradle')
-          source = path.read_text()
-          base = re.search(r"versionName '([0-9]+\.[0-9]+\.[0-9]+)'", source)
-          if base is None:
-              raise RuntimeError('Missing semantic versionName in app/build.gradle')
-          base_version = tuple(map(int, base[1].split('.')))
-          tags = subprocess.check_output(['git', 'tag', '--list', 'v*'], text=True).splitlines()
-          versions = [(tuple(map(int, tag[1:].split('.'))), tag) for tag in tags
-                      if re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag)]
-          previous = max(versions) if versions else None
-          version = base_version if previous is None else max(
-              base_version, (previous[0][0], previous[0][1], previous[0][2] + 1))
-          major, minor, patch = version
-          name = '.'.join(map(str, version))
-          code = major * 10000 + minor * 100 + patch
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'version={name}\nprevious_tag={previous[1] if previous else ""}\n')
-          print(f'Next version: {name} ({code})')
-
-      - name: Check release notes
-        id: release
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          NOTES="docs/releases/$VERSION.md"
-          if [ -s "$NOTES" ]; then
-            cp "$NOTES" release-notes.md
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "Release notes found: $NOTES"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "No release notes for $VERSION; building Actions artifacts only."
-          fi
-
-      - name: Check publishing token
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        env:
-          GH_TOKEN: ${{ secrets.XPOSED_REPO_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Configure XPOSED_REPO_TOKEN with Contents read/write access to Xposed-Modules-Repo/dev.rikumi.flymemod."
-            exit 1
-          fi
-          gh api repos/Xposed-Modules-Repo/dev.rikumi.flymemod --silent
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: temurin
+
+      - name: Run JVM tests
+        run: bash scripts/test-jvm.sh
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -90,29 +31,10 @@ jobs:
           log-accepted-android-sdk-licenses: false
 
       - name: Install compile SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;21.4.7075529' 'cmake;3.22.1'
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Bump version in app/build.gradle
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        shell: python
-        run: |
-          import os
-          import re
-          from pathlib import Path
-
-          name = os.environ['VERSION']
-          major, minor, patch = map(int, name.split('.'))
-          code = major * 10000 + minor * 100 + patch
-          path = Path('app/build.gradle')
-          source = path.read_text()
-          source = re.sub(r'versionCode \d+', f'versionCode {code}', source, count=1)
-          source = re.sub(r"versionName '[0-9.]+'", f"versionName '{name}'", source, count=1)
-          path.write_text(source)
 
       - name: Restore persistent signing key
         env:
@@ -124,6 +46,7 @@ jobs:
           import os
           from pathlib import Path
 
+          os.umask(0o077)
           encoded = os.environ.get('ANDROID_SIGNING_BUNDLE', '')
           if not encoded:
               raise SystemExit('Configure the repository-specific ANDROID_SIGNING_BUNDLE secret; random debug signing is disabled.')
@@ -144,7 +67,7 @@ jobs:
               output.write(f'ANDROID_SIGNING_PROPERTIES={properties}\n')
 
       - name: Build Debug and Release APKs
-        run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --no-configuration-cache
 
       - name: Verify APK signing identity
         run: python3 scripts/verify-apk-signature.py app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
@@ -157,73 +80,6 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-
-      - name: Commit version bump and create tag
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add app/build.gradle
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: bump version to $VERSION"
-            git push origin HEAD:main
-          fi
-          git tag "v$VERSION"
-          git push origin "v$VERSION"
-
-      - name: Create GitHub Release
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          body_path: release-notes.md
-          files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-          fail_on_unmatched_files: true
-
-      - name: Sync README to Xposed-Modules-Repo
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        env:
-          GH_TOKEN: ${{ secrets.XPOSED_REPO_TOKEN }}
-          TARGET: Xposed-Modules-Repo/dev.rikumi.flymemod
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          gh auth setup-git
-          BRANCH=$(gh api "repos/$TARGET" --jq '.default_branch // "main"')
-          MIRROR="$RUNNER_TEMP/flyme-xposed-repo"
-          git init -b "$BRANCH" "$MIRROR"
-          git -C "$MIRROR" remote add origin "https://github.com/$TARGET.git"
-          if [ -n "$(git -C "$MIRROR" ls-remote --heads origin "$BRANCH")" ]; then
-            git -C "$MIRROR" fetch origin "$BRANCH"
-            git -C "$MIRROR" reset --hard FETCH_HEAD
-          fi
-          cp README.md "$MIRROR/README.md"
-          git -C "$MIRROR" config user.name 'github-actions[bot]'
-          git -C "$MIRROR" config user.email 'github-actions[bot]@users.noreply.github.com'
-          git -C "$MIRROR" add README.md
-          if ! git -C "$MIRROR" diff --cached --quiet; then
-            git -C "$MIRROR" commit -m "docs: sync README for v$VERSION"
-            git -C "$MIRROR" push origin "HEAD:$BRANCH"
-          fi
-
-      - name: Upload release to Xposed-Modules-Repo
-        if: ${{ steps.release.outputs.enabled == 'true' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: Xposed-Modules-Repo/dev.rikumi.flymemod
-          token: ${{ secrets.XPOSED_REPO_TOKEN }}
-          target_commitish: main
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          body_path: release-notes.md
-          files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-          fail_on_unmatched_files: true
 
       - name: Remove signing material
         if: always()
