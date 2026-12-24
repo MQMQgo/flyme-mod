@@ -117,10 +117,10 @@ public final class ModuleSettings {
     public static final String NOTIFICATION_LIGHT = "notification_light_background";
     public static final String NOTIFICATION_LIGHT_MODE_ENABLED = "notification_light_background_light_enabled";
     public static final String NOTIFICATION_DARK_MODE_ENABLED = "notification_light_background_dark_enabled";
-    public static final String NOTIFICATION_LIGHT_OPACITY_LIGHT = NotificationBackgroundOpacity.LIGHT;
-    public static final String NOTIFICATION_LIGHT_OPACITY_DARK = NotificationBackgroundOpacity.DARK;
-    public static final int NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT = NotificationBackgroundOpacity.LIGHT_DEFAULT;
-    public static final int NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT = NotificationBackgroundOpacity.DARK_DEFAULT;
+    public static final String NOTIFICATION_LIGHT_OPACITY_LIGHT = "notification_light_background_opacity_light";
+    public static final String NOTIFICATION_LIGHT_OPACITY_DARK = "notification_light_background_opacity_dark";
+    public static final int NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT = 70;
+    public static final int NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT = 15;
     public static final String NOTIFICATION_LIGHT_OPACITY = "notification_light_background_opacity";
     public static final String NOTIFICATION_BACKGROUND_COLOR = "notification_background_color";
     public static final String NOTIFICATION_BACKGROUND_SATURATION = "notification_background_saturation";
@@ -206,7 +206,20 @@ public final class ModuleSettings {
             preferences.edit().putInt(NETWORK_CARD_FOLD_MODE,
                     preferences.getBoolean(FOLD_IDLE_MEDIA, false) ? 1 : 0).commit();
         }
-        NotificationBackgroundOpacity.initialize(preferences);
+        if (!preferences.contains(NOTIFICATION_LIGHT_OPACITY_LIGHT) || !preferences.contains(NOTIFICATION_LIGHT_OPACITY_DARK)) {
+            boolean legacy = preferences.contains(NOTIFICATION_LIGHT_OPACITY);
+            int value = preferences.getInt(NOTIFICATION_LIGHT_OPACITY, NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT);
+            SharedPreferences.Editor editor = preferences.edit();
+            if (!preferences.contains(NOTIFICATION_LIGHT_OPACITY_LIGHT)) {
+                editor.putInt(NOTIFICATION_LIGHT_OPACITY_LIGHT, legacy
+                        ? LightBackgroundOpacity.effective(value, false) : NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT);
+            }
+            if (!preferences.contains(NOTIFICATION_LIGHT_OPACITY_DARK)) {
+                editor.putInt(NOTIFICATION_LIGHT_OPACITY_DARK, legacy
+                        ? LightBackgroundOpacity.effective(value, true) : NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT);
+            }
+            editor.commit();
+        }
         if (!preferences.contains(NOTIFICATION_LIGHT_MODE_ENABLED) || !preferences.contains(NOTIFICATION_DARK_MODE_ENABLED)) {
             boolean enabled = preferences.getBoolean(NOTIFICATION_LIGHT, false);
             SharedPreferences.Editor editor = preferences.edit();

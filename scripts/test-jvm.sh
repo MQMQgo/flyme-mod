@@ -6,7 +6,8 @@ trap 'rm -rf -- "$out"' EXIT
 main=app/src/main/java/dev/rikumi/flymemod
 tests=app/src/test/java/dev/rikumi/flymemod
 host=app/src/testHost/java
-cases=(CombinedShadeMode ShadeFrameCallback ShadeSwipeFrame ShaderWarmupCache ShaderWarmupGate SettingsSnapshot)
+cases=(CombinedShadeMode NotificationBackgroundOpacity ShadeFrameCallback ShadeSwipeFrame
+       ShaderWarmupCache ShaderWarmupGate SettingsSnapshot)
 sources=("$main/SeparateShadeSwipeMotion.java" "$main/AsyncSettingsSnapshot.java")
 for name in "${cases[@]}"; do
     sources+=("$main/$name.java" "$tests/${name}Test.java")

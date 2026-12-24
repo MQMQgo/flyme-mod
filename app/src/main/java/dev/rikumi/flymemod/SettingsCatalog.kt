@@ -214,6 +214,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
                 ),
             ),
             SwitchItem(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED, "浅色模式通知亮色背景",
+                subtitle = "白色背景的不透明度，0% 全透明，100% 纯白",
                 slider = SliderSpec(
                     ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT, ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT,
                     0, 100, unit = "%", step = 5, preserveStoredValue = true,

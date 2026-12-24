@@ -44,6 +44,7 @@ final class ColorOsMaterialHooks {
     private volatile Context assets;
     private final Class<?> notificationOutline, notificationBackgroundClass, mediaClass, brightnessSliderClass, smoothDrawableClass, notificationStackClass;
     private final Method childNeedsClipping, customChildClipPath, notificationClipPath, generatePath, dismissCutoutPath;
+    private final Method notificationBounds;
     private final Field outlinePath;
 
     ColorOsMaterialHooks(ClassLoader loader, Consumer<Context> settings,
@@ -72,6 +73,10 @@ final class ColorOsMaterialHooks {
         try { cutout = notificationBackgroundClass.getMethod("calculateDismissButtonCutoutPath", Rect.class); }
         catch (NoSuchMethodException ignored) {}
         dismissCutoutPath = cutout;
+        Method bounds = null;
+        try { bounds = notificationBackgroundClass.getMethod("calculateBackgroundBounds"); }
+        catch (NoSuchMethodException ignored) {}
+        notificationBounds = bounds;
     }
 
     void install(ClassLoader loader, HookInstaller installer) throws ReflectiveOperationException {
@@ -141,8 +146,14 @@ final class ColorOsMaterialHooks {
             ShadeMotionBudget.beginFrameIfNeeded();
             try {
                 Drawable background = (Drawable) field(view, "mBackground");
-                if (background == null || background.getBounds().isEmpty()) return result;
-                Rect bounds = background.getBounds();
+                Rect bounds = background != null ? background.getBounds() : null;
+                if ((bounds == null || bounds.isEmpty()) && notificationBounds != null
+                        && ContourInnerLight.isLiquidGlassForScene(ContourInnerLight.SCENE_NOTIFICATION)
+                        && !night(view) && notificationLightOpacity.getAsInt() == 0) {
+                    // A fully transparent tint may leave no drawn background to measure.
+                    bounds = (Rect) notificationBounds.invoke(view);
+                }
+                if (bounds == null || bounds.isEmpty()) return result;
                 Canvas canvas = (Canvas) chain.getArg(0);
                 int saved = canvas.save();
                 try {
@@ -327,7 +338,6 @@ final class ColorOsMaterialHooks {
         final WeakReference<ImageView> owner;
         Drawable original;
         NotificationButtonDrawable styled;
-        int previousOpacity = -1;
         boolean failed;
         ButtonStyle(ImageView view) { owner = new WeakReference<>(view); }
         public void onViewAttachedToWindow(View view) {
@@ -346,7 +356,7 @@ final class ColorOsMaterialHooks {
             settings.accept(view.getContext());
             if (!notificationEnabled.getAsBoolean()) {
                 if (styled != null && view.getDrawable() == styled) view.setImageDrawable(original);
-                styled = null; original = null; previousOpacity = -1;
+                styled = null; original = null;
                 return;
             }
             try {
@@ -354,14 +364,15 @@ final class ColorOsMaterialHooks {
                     original = view.getDrawable();
                     styled = new NotificationButtonDrawable(view, original);
                     view.setImageDrawable(styled);
-                    previousOpacity = -1;
                 }
-                boolean night = (view.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                int value = NotificationBackgroundOpacity.effective(notificationLightOpacity.getAsInt(), notificationDarkOpacity.getAsInt(), night);
-                if (value != previousOpacity) {
-                    styled.backgroundColor = NotificationBackgroundOpacity.color(value, true);
-                    styled.invalidateSelf(); previousOpacity = value;
+                boolean night = night(view);
+                int fill = NotificationBackgroundOpacity.color(notificationLightOpacity.getAsInt(),
+                        notificationDarkOpacity.getAsInt(), night, true);
+                int glyph = !night && Color.alpha(fill) >= 128 ? 0xFF606060 : Color.WHITE;
+                if (styled.backgroundColor != fill || styled.cross.getColor() != glyph) {
+                    styled.backgroundColor = fill;
+                    styled.cross.setColor(glyph);
+                    styled.invalidateSelf();
                 }
             } catch (Exception | LinkageError error) {
                 failed = true;
@@ -449,7 +460,7 @@ final class ColorOsMaterialHooks {
         public int getIntrinsicWidth() { return width; }
         public int getIntrinsicHeight() { return height; }
         public void setAlpha(int value) { if (alpha != value) { alpha = value; invalidateSelf(); } }
-        public void setColorFilter(ColorFilter filter) { } // Native tint must not recolor the white cross.
+        public void setColorFilter(ColorFilter filter) { } // Keep the cross readable over the configured fill.
         public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 

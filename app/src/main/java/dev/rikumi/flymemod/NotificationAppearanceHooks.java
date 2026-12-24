@@ -102,8 +102,7 @@ final class NotificationAppearanceHooks {
     }
     private boolean enabled(View view) { return (night(view) ? dark : light).getAsBoolean(); }
     private int color(View view, boolean blur) {
-        int value = NotificationBackgroundOpacity.effective(lightOpacity.getAsInt(), darkOpacity.getAsInt(), night(view));
-        return NotificationBackgroundOpacity.color(value, blur);
+        return NotificationBackgroundOpacity.color(lightOpacity.getAsInt(), darkOpacity.getAsInt(), night(view), blur);
     }
     float radius(View view) {
         float side=tileCorners.cellSide(view);
@@ -225,21 +224,24 @@ final class NotificationAppearanceHooks {
             Class<?> mzBlurClass = backgroundClass.getClassLoader().loadClass("com.flyme.systemui.utils.MzBlurUtils");
             for (Method method : mzBlurClass.getDeclaredMethods()) {
                 if (!method.getName().equals("setBackgroundBlurDrawable") || method.getParameterCount() != 10) continue;
+                Class<?>[] types = method.getParameterTypes();
+                if (!View.class.isAssignableFrom(types[0]) || types[1] != int.class) continue;
+                // Some Flyme versions call the extended overload directly.
+                boolean hasTint = types[2] == float.class && types[3] == float.class && types[4] == int.class
+                        && types[5] == boolean.class && types[6] == int.class;
                 installer.hook("com.flyme.systemui.utils.MzBlurUtils", "setBackgroundBlurDrawable", chain -> {
                     View view=(View)chain.getArg(0);
                     if (!target(view)) return chain.proceed();
                     settings.accept(view.getContext());
-                    if (shouldSuppressCardBlur(view)) {
-                        Object[] args=chain.getArgs().toArray();
-                        args[1]=0;
-                        return chain.proceed(args);
-                    }
-                    if (!blurEnabled.getAsBoolean()) return chain.proceed();
+                    boolean suppress = shouldSuppressCardBlur(view);
+                    boolean tint = hasTint && light.getAsBoolean() && !night(view);
+                    if (!suppress && !blurEnabled.getAsBoolean() && !tint) return chain.proceed();
                     Object[] args=chain.getArgs().toArray();
-                    args[1]=Math.max(0, blurRadius.getAsInt()) * ModuleSettings.BLUR_SCALE;
+                    if (suppress) args[1] = 0;
+                    else if (blurEnabled.getAsBoolean()) args[1] = Math.max(0, blurRadius.getAsInt()) * ModuleSettings.BLUR_SCALE;
+                    if (tint) args[4] = color(view, true);
                     return chain.proceed(args);
-                }, method.getParameterTypes());
-                break;
+                }, types);
             }
         } catch (ReflectiveOperationException error) {
             log.accept("Cannot hook MzBlurUtils full setBackgroundBlurDrawable", error);

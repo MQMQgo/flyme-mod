@@ -696,6 +696,8 @@ final class TileBackdropHooks {
                     return;
                 }
                 if (notification) {
+                    // SystemUI's card fade is independent of the user-selected fill alpha.
+                    // A transparent white tint must still refract the backdrop.
                     alpha *= notificationAlpha.getInt(view) / 255f;
                     if (alpha <= 0f) {
                         if (effect != null) setEffectVisibility(false, 0);
@@ -729,7 +731,7 @@ final class TileBackdropHooks {
                 float radius = 0, smoothing = 0;
                 int cachedNotificationActualHeight = -1;
                 if (notification) {
-                    if (background == null) { remove(view); return; }
+                    if (background == null && !notificationLiquidEnabled.getAsBoolean()) { remove(view); return; }
                     cachedNotificationActualHeight = ((Number)notificationActualHeight.invoke(view)).intValue();
                     NotificationBackdropGeometry.setBounds(bounds, view.getWidth(),
                             ((Number)notificationActualWidth.invoke(view)).intValue(),
