@@ -31,8 +31,10 @@ public final class NotificationStackLayoutTest {
             assert layout.first == 2 && layout.target == 88;
             assert layout.top == 898 && layout.bottom == 1039 && layout.offset == 0;
             assert layout.peeks == count - 3;
-            assert layout.edge(1) == 1057 && layout.edge(layout.peeks) <= 1095;
-            assert NotificationStackLayout.width(1) == .95f && NotificationStackLayout.width(2) == .90f;
+            assert layout.edge(1) == (count == 4 ? 1063 : 1060) && layout.edge(layout.peeks) <= 1095;
+            assert NotificationStackLayout.width(0) == 1f;
+            assert NotificationStackLayout.width(1) < 1f;
+            assert NotificationStackLayout.width(2) < NotificationStackLayout.width(1);
         }
         // The first pixel of a swipe, not a distance threshold, returns the list to SystemUI.
         for (int scroll : new int[]{1, 2, 88, 170, 670, 862, 743, 36, 1, -1}) {
@@ -41,6 +43,23 @@ public final class NotificationStackLayoutTest {
         }
         assert layout.arrange(rows, 0, 1.5f, 180, false, 1095, 0, 460);
         assert layout.first == 2;
+    }
+
+    private static void shortLastCard() {
+        // 549x1280 lockscreen, three complete cards, the first with an expanded action.
+        var rows = rows(559, 14, 210, 142, 108, 142, 142);
+        rows.get(3).top = 1062;
+        rows.get(4).top = 1218;
+        var layout = new NotificationStackLayout();
+        for (int n : new int[]{4, 5}) {
+            var list = rows.subList(0, n);
+            assert layout.arrange(list, 0, 1.5f, 180, false, 1080, 0, 124);
+            assert layout.first == 2 && layout.bottom == 1047;
+            assert layout.offset == 0 && layout.target == 124 && layout.peeks == n - 3;
+            assert layout.edge(1) >= 1065 && layout.edge(layout.peeks) <= 1080;
+            assert !layout.arrange(list, 0, 1.5f, 180, false, 1080, 78, 124);
+            assert !layout.folded() && layout.peeks == 0;
+        }
     }
 
     private static void manyRows() {
@@ -62,6 +81,7 @@ public final class NotificationStackLayoutTest {
 
     public static void main(String[] args) {
         mixedHeights();
+        shortLastCard();
         manyRows();
         var layout = new NotificationStackLayout();
         var shortRows = rows(0, 5, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55);

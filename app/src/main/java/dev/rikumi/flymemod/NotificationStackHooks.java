@@ -34,7 +34,7 @@ final class NotificationStackHooks {
     private final Class<?> hostType, rowType, ambient;
     private final Field expanded, ownScroll, scroller, status, dismissView, ambientState, radius, clearing;
     private final Method innerHeight, stackY, scrollY, scrollRange, maxScroll, ownY, setOwnY, animateScroll,
-            onKeyguard, filter, tracked, dozing, hideAmount, qsExpansion, viewState, pinned, animatingAway,
+            onKeyguard, filter, tracked, dozing, hideAmount, qsExpansion, shelf, viewState, pinned, animatingAway,
             pulsing, groupExpanded, userLocked, guts, actualHeight, dragging, clearAll;
     private final NotificationStackState states;
     private final WeakHashMap<ViewGroup, Frame> frames = new WeakHashMap<>();
@@ -74,6 +74,7 @@ final class NotificationStackHooks {
         dozing = method(ambient, "isDozing");
         hideAmount = method(ambient, "getHideAmount");
         qsExpansion = method(ambient, "getQsExpansionFraction");
+        shelf = method(ambient, "getShelf");
         viewState = loader.loadClass(BASE + "row.ExpandableView").getMethod("getViewState");
         states = new NotificationStackState(loader.loadClass(STACK + "ExpandableViewState"));
         actualHeight = method(rowType, "getActualHeight");
@@ -118,18 +119,33 @@ final class NotificationStackHooks {
 
         Method draw = method(hostType, "dispatchDraw", Canvas.class);
         if (draw == null) throw new NoSuchMethodException("NotificationStackScrollLayout.dispatchDraw");
+        Method child = method(hostType, "drawChild", Canvas.class, View.class, long.class);
+        // Do not hook every ViewGroup in SystemUI on a ROM without a stack-specific override.
+        if (child != null && child.getDeclaringClass() == hostType) {
+            installer.hook(hostType.getName(), child.getName(), chain -> {
+                if (!enabled || failed) return chain.proceed();
+                Frame frame = frames.get(chain.getThisObject());
+                if (frame != null && rowType.isInstance(chain.getArg(1))) frame.sawRowDraw = true;
+                if (frame != null && frame.drawing && frame.layers.folded(chain.getArg(1))) return false;
+                return chain.proceed();
+            }, child.getParameterTypes());
+            deoptimize.accept(child);
+        }
         installer.hook(draw.getDeclaringClass().getName(), draw.getName(), chain -> {
             if (!hostType.isInstance(chain.getThisObject())) return chain.proceed();
             ViewGroup stack = (ViewGroup) chain.getThisObject();
             Canvas canvas = (Canvas) chain.getArg(0);
+            Frame frame = null;
             int save = -1;
             try {
                 settings.accept(stack.getContext());
                 if (active()) {
-                    Frame frame = frames.computeIfAbsent(stack, Frame::new);
+                    frame = frames.computeIfAbsent(stack, Frame::new);
                     if (frame.prepare(stack)) {
                         save = canvas.save();
-                        frame.project(stack, canvas);
+                        frame.begin(stack, canvas);
+                    } else {
+                        frame.layers.clear();
                     }
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
@@ -137,10 +153,26 @@ final class NotificationStackHooks {
                 disable(error);
                 save = -1;
             }
-            // SystemUI draws exactly once. Neither a failed projection nor a failed
-            // system draw may leave a clip/translation on its parent's canvas.
-            try { return chain.proceed(); }
-            finally { if (save >= 0) canvas.restoreToCount(save); }
+            if (save < 0) return chain.proceed();
+
+            // Restore SystemUI's own rounded clip before painting the exposed edges.
+            // Never replay the list on an error or leave any transform on the parent.
+            Object result;
+            boolean complete = false;
+            try {
+                result = chain.proceed();
+                complete = true;
+            } finally {
+                frame.drawing = false;
+                if (!complete) frame.reset();
+                canvas.restoreToCount(save);
+            }
+            try {
+                frame.drawEdges(stack, canvas);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                disable(error);
+            }
+            return result;
         }, Canvas.class);
         deoptimize.accept(draw);
 
@@ -178,7 +210,7 @@ final class NotificationStackHooks {
         if (intercept != null && intercept.getDeclaringClass() == hostType) {
             installer.hook(hostType.getName(), intercept.getName(), chain -> {
                 Object result = chain.proceed();
-                // A canvas crop does not change Android's hit testing. Route only a DOWN
+                // Skipping a row does not change Android's hit testing. Route only a DOWN
                 // over covered rows to the list, never to buttons in a hidden RemoteViews.
                 if (!Boolean.TRUE.equals(result) && active() && chain.getArg(0) instanceof MotionEvent event
                         && event.getActionMasked() == MotionEvent.ACTION_DOWN
@@ -202,6 +234,13 @@ final class NotificationStackHooks {
     }
 
     private boolean active() { return enabled && !failed && !centerOpen.getAsBoolean(); }
+
+    NotificationStackLayers.Layer layerFor(ViewGroup stack, View row) {
+        if (!active()) return null;
+        Frame frame = frames.get(stack);
+        if (frame == null) frame = frames.computeIfAbsent(stack, Frame::new);
+        return frame.layers.layer(row);
+    }
 
     void configure(SettingsSnapshot snapshot) {
         boolean next = snapshot.enabled(ModuleSettings.NOTIFICATION_STACK);
@@ -244,6 +283,7 @@ final class NotificationStackHooks {
     private void disable(Throwable error) {
         if (!failed) log.accept("Notification preview unavailable, keeping the system layout", error);
         failed = true;
+        refresh();
     }
 
     private static boolean flag(Method method, Object owner) throws ReflectiveOperationException {
@@ -260,19 +300,21 @@ final class NotificationStackHooks {
         final WeakReference<ViewGroup> owner;
         final NotificationStackLayout layout = new NotificationStackLayout();
         final NotificationStackPreview preview = new NotificationStackPreview();
+        final NotificationStackLayers layers = new NotificationStackLayers();
         final ArrayList<Row> rows = new ArrayList<>();
         final int[] location = new int[2];
         WeakReference<Object> lastAmbient;
         WeakReference<View> button, front;
-        boolean tapping, swiping;
+        boolean tapping, swiping, drawing, sawRowDraw;
         int slop, buttonRange, dismissId = -1;
-        float downX, downY, crop, density;
+        float downX, downY, density;
 
         Frame(ViewGroup stack) { owner = new WeakReference<>(stack); }
 
         void reset() {
             layout.clear();
-            crop = Float.POSITIVE_INFINITY;
+            layers.clear();
+            drawing = false;
             buttonRange = 0;
         }
 
@@ -311,7 +353,8 @@ final class NotificationStackHooks {
         }
 
         boolean prepare(ViewGroup stack) throws ReflectiveOperationException {
-            reset();
+            layout.clear();
+            buttonRange = 0;
             Object state = ambientState == null ? null : ambientState.get(stack);
             if (state == null && lastAmbient != null) state = lastAmbient.get();
             if (stack.getHeight() <= 0 || flag(filter, stack) || flag(dozing, state)
@@ -342,7 +385,7 @@ final class NotificationStackHooks {
                     Object model = viewState.invoke(last);
                     if (states.visible(model)) reserveButton(stack, last.getY() + height(last, model), scroll, range, limit);
                 }
-                return Float.isFinite(crop);
+                return false;
             }
             int count = 0, shelfCount = 0;
             for (int i = 0; i < stack.getChildCount(); i++) {
@@ -376,17 +419,22 @@ final class NotificationStackHooks {
             float inner = number(innerHeight, state, 0);
             float top = number(stackY, state, stack.getPaddingTop());
             if (inner > 0 && top + inner > rows.get(0).top + 80 * density) bottom = Math.min(bottom, top + inner);
-            if (layout.arrange(rows, shelfCount, density, anchorDp, sinkAll && !locked, bottom, scroll, range)) {
-                View row = stack.getChildAt(rows.get(layout.first).childIndex);
-                if (row.getWidth() <= 0 || row.getScaleX() != 1f || row.getScaleY() != 1f
-                        || Math.abs(row.getTranslationX()) > 1f) {
-                    layout.clear();
-                } else {
-                    if (front == null || front.get() != row) front = new WeakReference<>(row);
-                    crop = layout.bottom;
-                }
+            if (!layout.arrange(rows, shelfCount, density, anchorDp, sinkAll && !locked, bottom, scroll, range))
+                return false;
+            View row = stack.getChildAt(rows.get(layout.first).childIndex);
+            if (row.getWidth() <= 0 || Math.abs(row.getScaleX() - 1f) > .001f || Math.abs(row.getScaleY() - 1f) > .001f
+                    || Math.abs(row.getTranslationX()) > 1f) {
+                layout.clear();
+                return false;
             }
-            return Float.isFinite(crop);
+            if (front == null || front.get() != row) front = new WeakReference<>(row);
+            for (int i = layout.first + 1; i < count; i++) {
+                layers.fold(stack.getChildAt(rows.get(i).childIndex));
+            }
+            if (shelfCount > 0 && state != null && shelf != null && shelf.invoke(state) instanceof View icons
+                    && icons.getParent() == stack) layers.fold(icons);
+            layers.publish();
+            return true;
         }
 
         int height(View row, Object model) throws ReflectiveOperationException {
@@ -395,29 +443,34 @@ final class NotificationStackHooks {
         }
 
         int reserveButton(ViewGroup stack, float end, int scroll, int range, float limit) {
-            // Only crop when the user can reach the last line. The button may be
-            // the only reason a short lockscreen list needs any extra scroll range.
+            // Leave enough scroll range to bring the last card above the button.
+            // Never turn this limit into a clip: Flyme composites glass outside this canvas.
             int overflow = (int) Math.ceil(end + scroll - limit);
             if (overflow > range && scrollRange != null && scrollRange.getReturnType() == int.class) {
                 buttonRange = Math.min(overflow, range + (int) Math.ceil(stack.getHeight() - limit));
                 range = Math.max(range, buttonRange);
             }
-            if (range > 2 && overflow <= range && end > limit) crop = limit;
             return range;
         }
 
-        void project(ViewGroup stack, Canvas canvas) throws IllegalAccessException {
-            if (layout.folded()) {
-                View row = front.get();
-                if (row == null || row.getParent() != stack) return;
-                float r = radius != null && radius.get(row) instanceof Number value ? value.floatValue() : 24 * density;
-                boolean night = (stack.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                        == Configuration.UI_MODE_NIGHT_YES;
-                preview.draw(canvas, layout, row.getX() + row.getWidth() / 2f, row.getWidth(), r, density,
-                        night ? nightColor : dayColor, night, row.getAlpha());
+        void begin(ViewGroup stack, Canvas canvas) {
+            drawing = true;
+            if (!sawRowDraw) {
+                // Until a per-row callback is actually observed, handle ROMs which
+                // inherit or inline drawChild. Only at rest after a complete card.
+                canvas.clipRect(0, 0, stack.getWidth(), (float) Math.ceil(layout.bottom));
             }
-            canvas.clipRect(0, 0, stack.getWidth(), crop);
             if (layout.offset > 0) canvas.translate(0, layout.offset);
+        }
+
+        void drawEdges(ViewGroup stack, Canvas canvas) throws IllegalAccessException {
+            View row = front.get();
+            if (!layout.folded() || row == null || row.getParent() != stack) return;
+            float r = radius != null && radius.get(row) instanceof Number value ? value.floatValue() : 24 * density;
+            boolean night = (stack.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+            preview.draw(canvas, layout, row.getX() + row.getWidth() / 2f, row.getWidth(), r, density,
+                    night ? nightColor : dayColor, night, row.getAlpha());
         }
 
         boolean covered(ViewGroup stack, MotionEvent event) {

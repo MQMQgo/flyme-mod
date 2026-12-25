@@ -1133,7 +1133,7 @@ public final class XposedInit extends XposedModule {
                     () -> experimentalLiquidGlassEnabled,
                     () -> tileBackgroundSaturation / 100.0, () -> notificationBackgroundColorEnabled,
                     () -> notificationLiquidGlassEnabled,
-                    () -> notificationBackgroundSaturation / 100.0, () -> networkSplitStyle, activeTileCornerHooks,
+                    () -> notificationBackgroundSaturation / 100.0, () -> networkSplitStyle, activeTileCornerHooks, notificationStack,
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error),
                     message -> log(Log.INFO, "FlymeMod", message));
             activeTileBackdropHooks.install((name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters), this::deoptimize);

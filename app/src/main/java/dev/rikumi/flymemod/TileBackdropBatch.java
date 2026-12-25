@@ -50,6 +50,7 @@ final class TileBackdropBatch {
     private final Map<Object, Tile> regionTiles = java.util.Collections.synchronizedMap(new WeakHashMap<>());
     private boolean[] ownedFlagsBuf = new boolean[32];
     private int[] ownedIndicesBuf = new int[32];
+    private Tile[] activeTiles = new Tile[32];
     private Object[] emittedRegionsBuf = new Object[4];
     private final Consumer<String> trace;
     private final BiConsumer<String, Throwable> log;
@@ -579,7 +580,10 @@ final class TileBackdropBatch {
         if (warmup.phase != Phase.READY || !warmup.gate.ready()) return nativeRegions;
 
         // Collect valid owned indices (skip empty or imperceptible low-alpha tiles to keep batches minimal).
-        if (ownedIndicesBuf.length < ownedCount) ownedIndicesBuf = new int[ownedCount];
+        if (ownedIndicesBuf.length < ownedCount) {
+            ownedIndicesBuf = new int[ownedCount];
+            activeTiles = new Tile[ownedCount];
+        }
         int[] ownedIndices = ownedIndicesBuf;
         int activeCount = 0;
         for (int i = 0; i < len; i++) {
@@ -588,6 +592,11 @@ final class TileBackdropBatch {
             Rect bounds = (Rect) rect.get(region);
             float a = alpha.getFloat(region);
             if (bounds == null || bounds.isEmpty() || a < 0.02f) continue;
+            Tile tile = regionTiles.get(region);
+            // A retained Flyme region can outlive a row skipped by dispatchDraw.
+            // Exclude it before computing the batch bounds and the number of shader slots.
+            if (tile != null && tile.folded()) continue;
+            activeTiles[activeCount] = tile;
             ownedIndices[activeCount++] = i;
         }
         if (activeCount == 0) return nativeRegions;
@@ -645,7 +654,8 @@ final class TileBackdropBatch {
 
         for (int s = 0; s < slotCount; s++) {
             Object region = regions[ownedIndices[start + s]];
-            Tile tile = regionTiles.get(region);
+            Tile tile = activeTiles[start + s];
+            activeTiles[start + s] = null;
             if (tile == null) {
                 tile = tiles.get(region);
                 if (tile == null) {
@@ -830,6 +840,13 @@ final class TileBackdropBatch {
     }
 
     static final class Tile {
+        volatile NotificationStackLayers.Layer stackLayer;
+
+        boolean folded() {
+            NotificationStackLayers.Layer layer = stackLayer;
+            return layer != null && layer.folded();
+        }
+
         boolean movingGlass;
         float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, liquidGlass, density = 3f;
         boolean hasMediaClips;

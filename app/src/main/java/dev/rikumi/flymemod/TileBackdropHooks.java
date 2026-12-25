@@ -145,6 +145,7 @@ final class TileBackdropHooks {
     private final Field mediaRadius, transitionBounds, mediaClipHeight, mediaContainerRadius, stackMediaPath, stackMediaRadii;
     private final Map<Object,Long> mediaEffects = new WeakHashMap<>();
     private final TileCornerHooks corners;
+    private final NotificationStackHooks stackPreview;
     private final BooleanSupplier tileColorEnabled, tileLiquidEnabled, enabled;
     private final BooleanSupplier notificationColorEnabled, notificationLiquidEnabled, notificationsEnabled;
     private final DoubleSupplier notificationSaturation;
@@ -188,13 +189,14 @@ final class TileBackdropHooks {
     TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, BooleanSupplier tileLiquidEnabled,
                       DoubleSupplier saturationAmount, BooleanSupplier notificationColorEnabled,
                       BooleanSupplier notificationLiquidEnabled, DoubleSupplier notificationSaturation,
-                      IntSupplier networkStyle, TileCornerHooks corners, BiConsumer<String, Throwable> log,
-                      Consumer<String> trace)
+                      IntSupplier networkStyle, TileCornerHooks corners, NotificationStackHooks stackPreview,
+                      BiConsumer<String, Throwable> log, Consumer<String> trace)
             throws ReflectiveOperationException {
         this.tileColorEnabled = tileColorEnabled; this.tileLiquidEnabled = tileLiquidEnabled;
         this.enabled = () -> tileColorEnabled.getAsBoolean() || tileLiquidEnabled.getAsBoolean();
         this.log = log; this.trace = trace;
         this.networkStyle = networkStyle; this.corners = corners;
+        this.stackPreview = stackPreview;
         this.saturationAmount = saturationAmount;
         this.notificationColorEnabled = notificationColorEnabled; this.notificationLiquidEnabled = notificationLiquidEnabled;
         this.notificationsEnabled = () -> notificationColorEnabled.getAsBoolean() || notificationLiquidEnabled.getAsBoolean();
@@ -570,6 +572,7 @@ final class TileBackdropHooks {
         }
         @Override public void onViewDetachedFromWindow(View view) {
             if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
+            tileData.stackLayer = null;
             observer = null; cachedRoot.clear(); warmupObserved = false; remove(view); failed = false;
         }
         @Override public boolean onPreDraw() {
@@ -948,6 +951,7 @@ final class TileBackdropHooks {
             drawableRenderable=renderable;
         }
         private void updateVisibleBounds(View view) throws ReflectiveOperationException {
+            NotificationStackLayers.Layer stackLayer = null;
             visibleBounds.set(bounds);
             clipHole.setEmpty(); java.util.Arrays.fill(holeRadii,0f);
             if (view.getClipBounds(clipRect)) intersectClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom);
@@ -987,9 +991,14 @@ final class TileBackdropHooks {
                     intersectClip(ancestorBounds.left,ancestorBounds.top,ancestorBounds.right,ancestorBounds.bottom);
                     if (bounds.isEmpty()) {visibleBounds.setEmpty();return;}
                 }
-                if (notification && notificationStack.isInstance(ancestor) && stackClipping.getBoolean(ancestor))
-                    mapClip(stackClipLeft.getInt(ancestor),stackClipTop.getInt(ancestor),
-                            stackClipRight.getInt(ancestor),stackClipBottom.getInt(ancestor),hasTransform,offsetX,offsetY);
+                if (notification && notificationStack.isInstance(ancestor)) {
+                    // Child is the top-level row, also for backgrounds inside a notification group.
+                    if (stackPreview != null && ancestor instanceof ViewGroup stack)
+                        stackLayer = stackPreview.layerFor(stack, child);
+                    if (stackClipping.getBoolean(ancestor))
+                        mapClip(stackClipLeft.getInt(ancestor),stackClipTop.getInt(ancestor),
+                                stackClipRight.getInt(ancestor),stackClipBottom.getInt(ancestor),hasTransform,offsetX,offsetY);
+                }
                 if(media){
                     if(notificationStack.isInstance(ancestor)&&stackClipping.getBoolean(ancestor)){
                         Path path=(Path)stackMediaPath.get(ancestor);
@@ -1039,6 +1048,7 @@ final class TileBackdropHooks {
                 if (ancestor.getClipBounds(clipRect)) mapClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom,hasTransform,offsetX,offsetY);
                 if (visibleBounds.isEmpty()) return;
             }
+            if (notification && tileData.stackLayer != stackLayer) tileData.stackLayer = stackLayer;
             intersectClip(bounds.left,bounds.top,bounds.right,bounds.bottom);
         }
         private void addMediaClip(float left,float top,float right,float bottom,float radius,boolean hasTransform,float offsetX,float offsetY) {
