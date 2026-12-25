@@ -181,7 +181,7 @@ public final class SettingsProvider extends ContentProvider {
                 ModuleSettings.COMBINED_EXPAND_SINK_DP,
                 ModuleSettings.COMBINED_EXPAND_SINK_DEFAULT)));
         row.put(ModuleSettings.NOTIFICATION_BLUR_RADIUS, prefs.getInt(ModuleSettings.NOTIFICATION_BLUR_RADIUS, ModuleSettings.NOTIFICATION_BLUR_DEFAULT));
-        for (String key : ModuleSettings.HIDE_STATUS_ICON_KEYS) row.put(key, prefs.getBoolean(key, false) ? 1 : 0);
+        for (StatusIcon icon : StatusIcon.values()) row.put(icon.key, prefs.getBoolean(icon.key, false) ? 1 : 0);
         MatrixCursor cursor = new MatrixCursor(row.keySet().toArray(new String[0]), 1);
         cursor.addRow(row.values());
         return cursor;

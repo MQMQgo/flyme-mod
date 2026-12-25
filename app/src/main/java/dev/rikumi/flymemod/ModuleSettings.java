@@ -167,11 +167,6 @@ public final class ModuleSettings {
     public static final int FOLDER_RADIUS_MAX = 32;
     public static final String FOLDER_CENTER = "folder_vertical_center";
     public static final String FOLDER_CLOSE_TARGET = "folder_restore_close_animation_target";
-    public static final String[] HIDE_STATUS_ICON_KEYS = {
-            "status_icon_hide_zen", "status_icon_hide_vpn", "status_icon_hide_location",
-            "status_icon_hide_cast", "status_icon_hide_hotspot",
-            "status_icon_hide_screen_record", "status_icon_hide_camera", "status_icon_hide_microphone"
-    };
     public static final String HIDE_LUNAR = "hide_control_center_lunar_date";
     public static final String WIFI_LABEL = "control_center_wifi_label";
     public static final String OPTIMIZE_2X1_TEXT = "optimize_2x1_text";

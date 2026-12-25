@@ -152,9 +152,7 @@ public final class XposedInit extends XposedModule {
     private boolean restoreCollapsedCardHeightEnabled;
     private boolean combinedCollapsedTileRowEnabled;
     private CollapsedTileRowHooks activeCollapsedTileRowHooks;
-    private final Map<Object, Map<String, Boolean>> requestedStatusIconVisibility =
-            Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<String, String> STATUS_ICON_SETTINGS = createStatusIconSettings();
+    private StatusBarIconHooks statusBarIcons;
     private boolean hideLunarEnabled;
     private boolean wifiLabelEnabled;
     private boolean optimize2x1TextEnabled;
@@ -523,26 +521,11 @@ public final class XposedInit extends XposedModule {
         }
 
         try {
-            Field iconControllerContext = loader.loadClass("com.android.systemui.statusbar.phone.ui.StatusBarIconControllerImpl").getField("mContext");
-            install(loader, "com.android.systemui.statusbar.phone.ui.StatusBarIconControllerImpl",
-                    "setIconVisibility", chain -> {
-                        Object controller = chain.getThisObject();
-                        List<Object> args = chain.getArgs();
-                        if (args == null || args.size() < 2 || !(args.get(0) instanceof String slot)
-                                || !(args.get(1) instanceof Boolean requested)) return chain.proceed();
-                        try {
-                            Context context = (Context) iconControllerContext.get(controller);
-                            loadSettings(context);
-                        } catch (ReflectiveOperationException ignored) { }
-                        requestedStatusIconVisibility.computeIfAbsent(controller, ignored -> new java.util.HashMap<>())
-                                .put(slot, requested);
-                        String key = STATUS_ICON_SETTINGS.get(slot);
-                        boolean visible = key != null && isStatusIconHidden(key) ? false : requested;
-                        if (visible == requested) return chain.proceed();
-                        return chain.proceed(new Object[]{slot, visible});
-                    }, String.class, boolean.class);
-        } catch (ReflectiveOperationException error) {
-            log(Log.ERROR, "FlymeMod", "Cannot resolve StatusBarIconControllerImpl#mContext", error);
+            statusBarIcons = new StatusBarIconHooks(this::loadSettings,
+                    (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
+            statusBarIcons.install(loader, this::installDrawingHook, this::deoptimize);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            log(Log.ERROR, "FlymeMod", "Cannot install status icon visibility hooks", error);
         }
 
         try {
@@ -3128,7 +3111,7 @@ public final class XposedInit extends XposedModule {
         boolean previousLight = lightEnabled;
         applySystemUiSettings(snapshot);
         refreshWallpaperStartupFix();
-        reapplyStatusIconVisibility();
+        if (statusBarIcons != null) statusBarIcons.configure(snapshot);
         if (activeHeadsUpWidthHooks != null) activeHeadsUpWidthHooks.refresh();
         if (activeHeaderDateHooks != null) activeHeaderDateHooks.refresh();
         if (activeClockFontHooks != null) activeClockFontHooks.refresh();
@@ -3229,11 +3212,6 @@ public final class XposedInit extends XposedModule {
     }
 
     private void applySystemUiSettings(SettingsSnapshot snapshot) {
-        Set<String> hidden = new java.util.HashSet<>();
-        for (String key : ModuleSettings.HIDE_STATUS_ICON_KEYS) {
-            if (snapshot.enabled(key)) hidden.add(key);
-        }
-        hiddenStatusIcons = hidden;
         scaleEnabled = snapshot.enabled(ModuleSettings.SCALE);
         lightEnabled = snapshot.enabled(ModuleSettings.LIGHT);
         tileForegroundBrightnessEnabled = snapshot.enabled(ModuleSettings.TILE_FOREGROUND_BRIGHTNESS_ENABLED);
@@ -3393,42 +3371,6 @@ public final class XposedInit extends XposedModule {
         settingsLoaded = true;
         if (activeLauncherIconLabelGapHooks != null) activeLauncherIconLabelGapHooks.refresh();
         if (activeLauncherContourHooks != null) activeLauncherContourHooks.refresh();
-    }
-
-    private static Map<String, String> createStatusIconSettings() {
-        Map<String, String> settings = new java.util.HashMap<>();
-        settings.put("zen", ModuleSettings.HIDE_STATUS_ICON_KEYS[0]);
-        settings.put("sleep", ModuleSettings.HIDE_STATUS_ICON_KEYS[0]);
-        settings.put("vpn", ModuleSettings.HIDE_STATUS_ICON_KEYS[1]);
-        settings.put("location", ModuleSettings.HIDE_STATUS_ICON_KEYS[2]);
-        settings.put("cast", ModuleSettings.HIDE_STATUS_ICON_KEYS[3]);
-        settings.put("connected_display", ModuleSettings.HIDE_STATUS_ICON_KEYS[3]);
-        settings.put("hotspot", ModuleSettings.HIDE_STATUS_ICON_KEYS[4]);
-        settings.put("screen_record", ModuleSettings.HIDE_STATUS_ICON_KEYS[5]);
-        settings.put("camera", ModuleSettings.HIDE_STATUS_ICON_KEYS[6]);
-        settings.put("microphone", ModuleSettings.HIDE_STATUS_ICON_KEYS[7]);
-        return settings;
-    }
-
-    private volatile Set<String> hiddenStatusIcons = Collections.emptySet();
-
-    private boolean isStatusIconHidden(String key) {
-        return hiddenStatusIcons.contains(key);
-    }
-
-    private void reapplyStatusIconVisibility() {
-        synchronized (requestedStatusIconVisibility) {
-            for (Map.Entry<Object, Map<String, Boolean>> controllerEntry : requestedStatusIconVisibility.entrySet()) {
-                Object controller = controllerEntry.getKey();
-                if (controller == null) continue;
-                for (Map.Entry<String, Boolean> iconEntry : new java.util.HashMap<>(controllerEntry.getValue()).entrySet()) {
-                    try {
-                        controller.getClass().getMethod("setIconVisibility", String.class, boolean.class)
-                                .invoke(controller, iconEntry.getKey(), iconEntry.getValue());
-                    } catch (ReflectiveOperationException ignored) { }
-                }
-            }
-        }
     }
 
     private void install(ClassLoader loader, String name, String method, XposedInterface.Hooker hooker,

@@ -8,7 +8,7 @@ tests=app/src/test/java/dev/rikumi/flymemod
 host=app/src/testHost/java
 cases=(CombinedShadeMode IconPackShape NotificationBackgroundOpacity NotificationStackLayout NotificationStackLayers NotificationStackState
        ShadeFrameCallback ShadeSwipeFrame
-       ShaderWarmupCache ShaderWarmupGate SettingsSnapshot SystemIconPackCache TileBatchGeometry)
+       ShaderWarmupCache ShaderWarmupGate SettingsSnapshot StatusIcon SystemIconPackCache TileBatchGeometry)
 sources=("$main/SeparateShadeSwipeMotion.java" "$main/AsyncSettingsSnapshot.java" "$main/SystemIconPackIndex.java")
 for name in "${cases[@]}"; do
     sources+=("$main/$name.java" "$tests/${name}Test.java")
