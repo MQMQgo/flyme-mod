@@ -6,150 +6,97 @@ import java.util.Random;
 import static dev.rikumi.flymemod.NotificationStackLayout.Row;
 
 public final class NotificationStackLayoutTest {
-    private static List<Row> rows(int count, float density, float scroll) {
+    private static List<Row> rows(int start, int gap, int... heights) {
         List<Row> result = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            Row card = new Row();
-            card.height = Math.round(84 * density);
-            card.collapsed = Math.round(72 * density);
-            float y = i * 92 * density - scroll;
-            card.shelf = y >= 612 * density;
-            card.top = Math.min(y, 612 * density);
-            card.alpha = card.shelf ? 0 : 1;
-            result.add(card);
+        for (int height : heights) {
+            Row row = new Row();
+            row.childIndex = result.size();
+            row.top = start;
+            row.height = height;
+            result.add(row);
+            start += height + gap;
         }
         return result;
     }
 
-    private static float edge(Row row) {
-        return row.visualTop() + row.displayHeight * row.scale;
+    private static void mixedHeights() {
+        var layout = new NotificationStackLayout();
+        var rows = rows(559, 18, 168, 134, 141, 128, 166);
+        rows.get(1).top = 746;
+        rows.get(2).top = 898;
+        rows.get(3).top = 1055;
+        assert !layout.arrange(rows.subList(0, 3), 0, 1.5f, 180, false, 1095, 0, 460);
+        for (int count : new int[]{4, 5}) {
+            assert layout.arrange(rows.subList(0, count), 0, 1.5f, 180, false, 1095, 0, 88);
+            assert layout.first == 2 && layout.target == 88;
+            assert layout.top == 898 && layout.bottom == 1039 && layout.offset == 0;
+            assert layout.peeks == count - 3;
+            assert layout.edge(1) == 1057 && layout.edge(layout.peeks) <= 1095;
+            assert NotificationStackLayout.width(1) == .95f && NotificationStackLayout.width(2) == .90f;
+        }
+        // The first pixel of a swipe, not a distance threshold, returns the list to SystemUI.
+        for (int scroll : new int[]{1, 2, 88, 170, 670, 862, 743, 36, 1, -1}) {
+            assert !layout.arrange(rows, 0, 1.5f, 180, false, 1095, scroll, 880);
+            assert !layout.folded() && layout.peeks == 0 && layout.offset == 0 && layout.target == 0;
+        }
+        assert layout.arrange(rows, 0, 1.5f, 180, false, 1095, 0, 460);
+        assert layout.first == 2;
     }
 
-    private static void differentHeights() {
+    private static void manyRows() {
         var layout = new NotificationStackLayout();
-        var cards = rows(5, 1.5f, 0);
-        int[] y = {559, 746, 898, 1055, 1199};
-        int[] heights = {168, 134, 141, 128, 202};
-        for (int i = 0; i < cards.size(); i++) {
-            Row row = cards.get(i);
-            row.top = y[i];
-            row.height = heights[i];
-            row.pivotY = (heights[i] + 40) * .5f;
-        }
-        // A native scroll range can include other content. Three fitting rows stay untouched.
-        assert !layout.arrange(cards.subList(0, 3), 1.5f, 180, false, 540, 1095, 0, 460);
-        for (int count : new int[]{4, 5}) {
-            assert layout.arrange(cards.subList(0, count), 1.5f, 180, false, 540, 1095, 0, 460);
-            assert layout.first == 2;
-            Row front = cards.get(2);
-            assert front.y == front.top && front.displayHeight == front.height && front.scale == 1;
-            assert front.contentAlpha == 1;
-            for (int i = 3; i < count; i++) {
-                Row current = cards.get(i), previous = cards.get(i - 1);
-                float reveal = edge(current) - edge(previous);
-                assert reveal >= 9 && reveal <= 18.01f && edge(current) <= 1095;
-                assert current.scale < previous.scale && current.opacity < previous.opacity;
-                assert current.previewClip > 0 && current.previewClip < current.displayHeight;
-                assert current.contentAlpha == 0;
+        var rows = rows(559, 16, 140, 140, 140, 140, 140, 140, 140, 140, 140);
+        for (int round = 0; round < 200; round++) {
+            for (int scroll : new int[]{0, 5, 120, 281, 862, 535, 60, 1}) {
+                for (int i = 0; i < 9; i++) rows.get(i).top = 559 + i * 156 - scroll;
+                boolean folded = layout.arrange(rows, 0, 1.5f, 180, false, 1095, scroll, 900);
+                assert folded == (scroll == 0);
+                if (folded) assert layout.first == 2 && layout.peeks == 2;
+                for (int i = 0; i < 9; i++) {
+                    Row row = rows.get(i);
+                    assert row.childIndex == i && row.height == 140 && row.top == 559 + i * 156 - scroll;
+                }
             }
         }
-        assert layout.hitTop == 898 && layout.hitBottom <= 1095;
-    }
-
-    private static void shortRows() {
-        var layout = new NotificationStackLayout();
-        var cards = rows(10, 1, 0);
-        for (int i = 0; i < cards.size(); i++) {
-            Row row = cards.get(i);
-            row.shelf = false;
-            row.alpha = 1;
-            row.height = row.collapsed = 55;
-            row.top = i * 60;
-        }
-        for (int anchor : new int[]{80, 180, 400}) {
-            // Eight complete rows take 475px. The old fixed anchor could fold up to six of them.
-            assert layout.arrange(cards, 1, anchor, false, 0, 500, 0, 200);
-            assert layout.first == 7 && edge(cards.get(7)) == 475;
-            assert edge(cards.get(8)) > 475 && edge(cards.get(9)) <= 500;
-            assert cards.get(8).contentAlpha == 0 && cards.get(9).contentAlpha == 0;
-            assert layout.arrange(cards, 1, anchor, false, 0, 483, 0, 200);
-            assert layout.first == 7 && edge(cards.get(8)) == 483 && cards.get(9).opacity == 0;
-            assert layout.hitBottom == 483;
-        }
-        assert layout.arrange(cards, 1, 300, true, 0, 500, 0, 200);
-        assert layout.first == 0 && cards.get(0).y == 200;
     }
 
     public static void main(String[] args) {
-        differentHeights();
-        shortRows();
-        NotificationStackLayout layout = new NotificationStackLayout();
-        assert !layout.arrange(rows(1, 1, 0), 1, 180, false, 0, 700, 0, 1000);
-        assert !layout.arrange(rows(9, 1, 0), 1, 180, false, 0, 700, 0, 0);
-        assert !layout.arrange(rows(3, 1, 0), 1, 180, false, 0, 700, 0, 40);
-        assert !layout.arrange(rows(3, 1, 0), 1, 180, false, 0, 75, 0, 40);
-        assert !layout.canExpand();
-        List<Row> cards = rows(12, 1, 0);
-        assert layout.arrange(cards, 1, 180, false, 0, 700, 0, 800);
-        assert layout.first == 6 && layout.target == 200 && layout.canExpand();
-        Row front = cards.get(6), second = cards.get(7), third = cards.get(8);
-        assert front.opacity == 1 && front.scale == 1 && front.displayHeight == front.height;
-        assert front.y >= cards.get(5).top + cards.get(5).height;
-        assert second.y > front.y && second.scale == .95f && third.scale == .9f;
-        assert second.opacity > third.opacity && third.opacity > 0f;
-        assert front.elevation > second.elevation && second.elevation > third.elevation;
-        assert layout.hitTop == front.y && layout.hitBottom == edge(third) && layout.hitBottom <= 700;
-        assert edge(second) - edge(front) == 12 && Math.abs(edge(third) - edge(second) - 9.6f) < .01f;
-        for (int i = 9; i < 12; i++) assert cards.get(i).opacity == 0;
-
-        List<Row> all = rows(12, 1, 0);
-        assert layout.arrange(all, 1, 180, true, 0, 700, 0, 800);
-        assert layout.first == 0 && all.get(0).y == 520 && all.get(1).opacity > .6f;
-        assert all.get(3).opacity == 0f;
-        assert !layout.arrange(all, 1, 180, true, 0, 700, 0, 0);
-        assert !layout.canExpand();
-        float last = front.y;
-        for (int scroll = 1; scroll < 200; scroll++) {
-            cards = rows(12, 1, scroll);
-            assert layout.arrange(cards, 1, 180, false, 0, 700, scroll, 800);
-            assert layout.first == 6;
-            assert layout.canExpand() == (scroll < 184);
-            Row moving = cards.get(6);
-            assert moving.y <= last + 1 && last - moving.y <= 2;
-            assert moving.y == moving.top && moving.contentAlpha == 1;
-            assert moving.displayHeight >= 72 && moving.displayHeight <= 84;
-            last = moving.y;
+        mixedHeights();
+        manyRows();
+        var layout = new NotificationStackLayout();
+        var shortRows = rows(0, 5, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55);
+        for (int anchor : new int[]{80, 180, 400}) {
+            assert layout.arrange(shortRows, 0, 1, anchor, false, 500, 0, 200);
+            assert layout.first == 7 && layout.bottom == 475 && layout.peeks == 2;
+            assert layout.arrange(shortRows, 0, 1, anchor, false, 483, 0, 200);
+            assert layout.first == 7 && layout.edge(1) == 483 && layout.peeks == 1;
         }
-        assert !layout.arrange(rows(12, 1, 200), 1, 180, false, 0, 700, 200, 800);
-        assert !layout.canExpand() && layout.first == -1;
-        assert layout.arrange(rows(12, 1, 0), 1, 180, false, 0, 700, 0, 25);
-        assert layout.target == 25;
-        layout.clear();
-        assert !layout.canExpand() && layout.hitBottom == 0;
+        assert layout.arrange(shortRows, 0, 1, 300, true, 500, 0, 200);
+        assert layout.first == 0 && layout.top == 200 && layout.offset == 200;
+        assert !layout.arrange(shortRows, 0, 1, 180, true, 500, 1, 200);
+        assert !layout.arrange(shortRows, 0, 1, 180, false, 500, 0, 0);
+        assert !layout.arrange(shortRows, 0, 1, 180, false, 60, 0, 60);
+        assert !layout.arrange(shortRows.subList(0, 1), 0, 1, 180, false, 200, 0, 200);
+        assert layout.arrange(shortRows.subList(0, 2), 4, 1, 180, false, 200, 0, 200);
+        assert layout.first == 1 && layout.peeks == 2;
 
         Random random = new Random(5127);
         for (int i = 0; i < 5000; i++) {
             float density = 1 + random.nextFloat() * 3.5f;
-            float bottom = (100 + random.nextInt(720)) * density;
-            int range = 5 + random.nextInt(2300), scroll = random.nextInt(range);
-            cards = rows(2 + random.nextInt(35), density, scroll);
-            for (Row row : cards) {
-                row.height += random.nextInt(140);
-                row.collapsed = Math.min(row.height, 1 + random.nextInt(360));
-            }
-            if (!layout.arrange(cards, density, random.nextInt(550) - 60, random.nextBoolean(), 0, bottom, scroll, range)) continue;
-            assert layout.target <= range && layout.target > scroll;
-            assert layout.first >= 0 && layout.first < cards.size() - 1;
-            for (int j = layout.first; j < cards.size(); j++) {
-                Row row = cards.get(j);
-                assert Float.isFinite(row.y);
-                assert row.displayHeight >= 1 && row.displayHeight <= row.height;
-                assert row.previewClip >= 0 && row.previewClip <= row.displayHeight;
-                assert row.scale >= .90f && row.scale <= 1f;
-                assert row.opacity >= 0f && row.opacity <= 1f;
-                assert row.contentAlpha >= 0f && row.contentAlpha <= 1f;
-            }
+            float limit = (100 + random.nextInt(720)) * density;
+            int range = 5 + random.nextInt(2300);
+            int[] heights = random.ints(2 + random.nextInt(35), 45, 320).toArray();
+            var list = rows(0, 1 + random.nextInt(50), heights);
+            boolean sinkAll = random.nextBoolean();
+            if (!layout.arrange(list, 0, density, random.nextInt(550) - 60, sinkAll, limit, 0, range)) continue;
+            assert layout.target <= range && layout.target > 0;
+            assert layout.first >= 0 && layout.first < list.size() - 1;
+            assert sinkAll || (layout.offset == 0 && layout.top == list.get(layout.first).top);
+            assert layout.peeks > 0 && layout.peeks <= 2;
+            assert layout.edge(layout.peeks) <= limit + .001f;
+            assert layout.edge(layout.peeks) > layout.bottom;
+            if (!sinkAll) assert list.get(layout.first + 1).bottom() + 6 * density > limit;
         }
-        System.out.println("PASS: fitted lists, mixed-height preview edges, drag continuity and 5000 stack layouts");
+        System.out.println("PASS: overflow-only preview, instant release, 200 scroll cycles and 5000 layouts");
     }
 }

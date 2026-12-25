@@ -2,9 +2,10 @@ package dev.rikumi.flymemod;
 
 import static dev.rikumi.flymemod.NotificationStackState.field;
 import static dev.rikumi.flymemod.NotificationStackState.method;
-import static dev.rikumi.flymemod.NotificationStackState.required;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -12,14 +13,12 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.OverScroller;
 import android.widget.Scroller;
-import dev.rikumi.flymemod.NotificationStackState.Card;
+import dev.rikumi.flymemod.NotificationStackLayout.Row;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -28,114 +27,130 @@ import java.util.function.Consumer;
 final class NotificationStackHooks {
     private static final String BASE = "com.android.systemui.statusbar.notification.";
     private static final String STACK = BASE + "stack.";
-    private static final Comparator<Card> BY_Y = Comparator.comparingDouble(card -> card.top);
+    private static final Comparator<Row> BY_Y = Comparator.comparingDouble(row -> row.top);
     private final Consumer<Context> settings;
     private final BooleanSupplier centerOpen;
     private final BiConsumer<String, Throwable> log;
-    private final Class<?> hostType, rowType, algorithm, ambient;
-    private final Field host, expanded, ownScroll, scroller, status, maxLayoutHeight, dismissView;
-    private final Method stackY, innerHeight, maxHeight, scrollY, scrollRange, maxScroll,
-            ownY, setOwnY, animateScroll, updateChildren, onKeyguard, filter, shelf, tracked,
-            dozing, hideAmount, qsExpansion, viewState, collapsed, pinned, animatingAway,
-            pulsing, groupExpanded, userLocked, guts, intrinsic, contentHeight;
+    private final Class<?> hostType, rowType, ambient;
+    private final Field expanded, ownScroll, scroller, status, dismissView, ambientState, radius, clearing;
+    private final Method innerHeight, stackY, scrollY, scrollRange, maxScroll, ownY, setOwnY, animateScroll,
+            onKeyguard, filter, tracked, dozing, hideAmount, qsExpansion, viewState, pinned, animatingAway,
+            pulsing, groupExpanded, userLocked, guts, actualHeight, dragging, clearAll;
     private final NotificationStackState states;
     private final WeakHashMap<ViewGroup, Frame> frames = new WeakHashMap<>();
     private boolean enabled, failed, sinkAll;
     private int anchorDp = NotificationStackLayout.DEFAULT_DP;
+    private int dayColor, nightColor;
 
     NotificationStackHooks(ClassLoader loader, Consumer<Context> settings, BooleanSupplier centerOpen,
                            BiConsumer<String, Throwable> log) throws ReflectiveOperationException {
         this.settings = settings;
         this.centerOpen = centerOpen;
         this.log = log;
-        algorithm = loader.loadClass(STACK + "StackScrollAlgorithm");
         ambient = loader.loadClass(STACK + "AmbientState");
         rowType = loader.loadClass(BASE + "row.ExpandableNotificationRow");
         hostType = loader.loadClass(STACK + "NotificationStackScrollLayout");
-        host = required(algorithm, "mHostView");
         expanded = field(hostType, "mIsExpanded");
         status = field(hostType, "mStatusBarState");
         onKeyguard = method(hostType, "onKeyguard");
         filter = method(hostType, "isFilterStackLayout");
+        dragging = method(hostType, "isBeingDragged");
+        clearAll = method(hostType, "isClearAllInProgress");
+        clearing = field(hostType, "mClearAllInProgress");
         ownScroll = field(hostType, "mOwnScrollY");
         ownY = method(hostType, "getOwnScrollY");
         scroller = field(hostType, "mScroller");
         animateScroll = method(hostType, "animateScroll");
         setOwnY = method(hostType, "setOwnScrollY", int.class);
-        updateChildren = method(hostType, "requestChildrenUpdate");
         scrollRange = method(hostType, "getScrollRange");
         maxScroll = method(hostType, "getMaxScrollAmount");
-        contentHeight = method(hostType, "getContentHeight");
-        maxLayoutHeight = field(hostType, "mMaxLayoutHeight");
         dismissView = field(hostType, "mDismissView");
+        ambientState = field(hostType, "mAmbientState");
         Method top = method(ambient, "getStackY");
         stackY = top != null ? top : method(ambient, "getStackTop");
         innerHeight = method(ambient, "getInnerHeight");
-        maxHeight = method(ambient, "getLayoutMaxHeight");
         scrollY = method(ambient, "getScrollY");
-        shelf = method(ambient, "getShelf");
         tracked = method(ambient, "getTrackedHeadsUpRow");
         dozing = method(ambient, "isDozing");
         hideAmount = method(ambient, "getHideAmount");
         qsExpansion = method(ambient, "getQsExpansionFraction");
         viewState = loader.loadClass(BASE + "row.ExpandableView").getMethod("getViewState");
         states = new NotificationStackState(loader.loadClass(STACK + "ExpandableViewState"));
-        collapsed = method(rowType, "getCollapsedHeight");
-        intrinsic = method(rowType, "getIntrinsicHeight");
-        pinned = rowType.getMethod("isPinned");
-        animatingAway = rowType.getMethod("isHeadsUpAnimatingAway");
+        actualHeight = method(rowType, "getActualHeight");
+        radius = field(rowType, "mClipCornerRadius");
+        pinned = method(rowType, "isPinned");
+        animatingAway = method(rowType, "isHeadsUpAnimatingAway");
         pulsing = method(rowType, "showingPulsing");
         groupExpanded = method(rowType, "areChildrenExpanded");
         userLocked = method(rowType, "isUserLocked");
         guts = method(rowType, "areGutsExposed");
     }
 
-    void install(HookInstaller installer, Consumer<Method> deoptimize) throws NoSuchMethodException {
-        // Use the final native result, including Flyme's grouping, privacy and scroll decisions.
+    void install(HookInstaller installer, Consumer<Method> deoptimize) throws ReflectiveOperationException {
+        // Observe resets solely to request a fresh display list. Do not put any preview
+        // values in ExpandableViewState, including during an interrupted animation.
+        Class<?> algorithm = hostType.getClassLoader().loadClass(STACK + "StackScrollAlgorithm");
+        Field host = field(algorithm, "mHostView");
         Method reset = method(algorithm, "resetViewStates", ambient, int.class, boolean.class);
         if (reset == null) reset = method(algorithm, "resetViewStates", ambient, int.class);
         if (reset == null) reset = method(algorithm, "resetViewStates", ambient);
-        if (reset == null) throw new NoSuchMethodException("StackScrollAlgorithm.resetViewStates");
-        installer.hook(reset.getDeclaringClass().getName(), reset.getName(), chain -> {
-            ViewGroup stack = null;
-            Frame frame = null;
+        if (host != null && reset != null) {
+            installer.hook(reset.getDeclaringClass().getName(), reset.getName(), chain -> {
+                Object result = chain.proceed();
+                try {
+                    if (host.get(chain.getThisObject()) instanceof ViewGroup stack && hostType.isInstance(stack)) {
+                        settings.accept(stack.getContext());
+                        if (active()) {
+                            Frame frame = frames.computeIfAbsent(stack, Frame::new);
+                            Object state = chain.getArg(0);
+                            if (frame.lastAmbient == null || frame.lastAmbient.get() != state)
+                                frame.lastAmbient = new WeakReference<>(state);
+                            stack.invalidate();
+                        }
+                    }
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    disable(error);
+                }
+                return result;
+            }, reset.getParameterTypes());
+            deoptimize.accept(reset);
+        }
+
+        Method draw = method(hostType, "dispatchDraw", Canvas.class);
+        if (draw == null) throw new NoSuchMethodException("NotificationStackScrollLayout.dispatchDraw");
+        installer.hook(draw.getDeclaringClass().getName(), draw.getName(), chain -> {
+            if (!hostType.isInstance(chain.getThisObject())) return chain.proceed();
+            ViewGroup stack = (ViewGroup) chain.getThisObject();
+            Canvas canvas = (Canvas) chain.getArg(0);
+            int save = -1;
             try {
-                if (host.get(chain.getThisObject()) instanceof ViewGroup view && hostType.isInstance(view)) {
-                    stack = view;
-                    settings.accept(view.getContext());
-                    frame = frames.computeIfAbsent(view, Frame::new);
-                    frame.restore();
+                settings.accept(stack.getContext());
+                if (active()) {
+                    Frame frame = frames.computeIfAbsent(stack, Frame::new);
+                    if (frame.prepare(stack)) {
+                        save = canvas.save();
+                        frame.project(stack, canvas);
+                    }
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                if (save >= 0) canvas.restoreToCount(save);
                 disable(error);
+                save = -1;
             }
-            Object result = chain.proceed();
-            if (frame == null) return result;
-            try {
-                // Run even during expansion, interruptions and disable. The native reset
-                // just sampled the last frame's scale from the actual notification Views.
-                frame.scales.afterReset();
-                if (active()) frame.layout(stack, chain.getArg(0));
-                frame.contents.finishFrame(frame.layout.first >= 0);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-                try {
-                    frame.restore();
-                    frame.contents.finishFrame(false);
-                } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
-                disable(error);
-            } finally {
-                if (frame.layout.first < 0) frame.foldedOut.clear();
-            }
-            return result;
-        }, reset.getParameterTypes());
-        deoptimize.accept(reset);
+            // SystemUI draws exactly once. Neither a failed projection nor a failed
+            // system draw may leave a clip/translation on its parent's canvas.
+            try { return chain.proceed(); }
+            finally { if (save >= 0) canvas.restoreToCount(save); }
+        }, Canvas.class);
+        deoptimize.accept(draw);
+
         Method dismiss = method(hostType, "setDismissView", ImageView.class);
         if (dismiss != null) {
             installer.hook(dismiss.getDeclaringClass().getName(), dismiss.getName(), chain -> {
                 Object result = chain.proceed();
                 if (chain.getThisObject() instanceof ViewGroup stack) {
                     Frame frame = frames.computeIfAbsent(stack, Frame::new);
-                    if (frame.bindButton((View) chain.getArg(0)) && active()) requestUpdate(stack);
+                    if (frame.bindButton((View) chain.getArg(0)) && active()) stack.invalidate();
                 }
                 return result;
             }, ImageView.class);
@@ -143,9 +158,9 @@ final class NotificationStackHooks {
         }
         if (scrollRange != null && scrollRange.getReturnType() == int.class) {
             installer.hook(scrollRange.getDeclaringClass().getName(), scrollRange.getName(), chain -> {
-                int nativeRange = (Integer) chain.proceed();
+                int range = (Integer) chain.proceed();
                 Frame frame = frames.get(chain.getThisObject());
-                return frame != null && frame.buttonRange > nativeRange && active() ? frame.buttonRange : nativeRange;
+                return frame != null && active() ? Math.max(range, frame.buttonRange) : range;
             });
             deoptimize.accept(scrollRange);
             if (animateScroll != null) deoptimize.accept(animateScroll);
@@ -155,12 +170,28 @@ final class NotificationStackHooks {
         installer.hook(BASE + "NotificationClicker", "onClick", chain -> {
             if (active() && chain.getArg(0) instanceof View row && row.getParent() instanceof ViewGroup stack) {
                 Frame frame = frames.get(stack);
-                if (frame != null && frame.isPreview(stack, row) && frame.expand(stack)) return null;
+                if (frame != null && frame.inStack(stack, row) && frame.expand(stack)) return null;
             }
             return chain.proceed();
         }, View.class);
+        Method intercept = method(hostType, "onInterceptTouchEvent", MotionEvent.class);
+        if (intercept != null && intercept.getDeclaringClass() == hostType) {
+            installer.hook(hostType.getName(), intercept.getName(), chain -> {
+                Object result = chain.proceed();
+                // A canvas crop does not change Android's hit testing. Route only a DOWN
+                // over covered rows to the list, never to buttons in a hidden RemoteViews.
+                if (!Boolean.TRUE.equals(result) && active() && chain.getArg(0) instanceof MotionEvent event
+                        && event.getActionMasked() == MotionEvent.ACTION_DOWN
+                        && chain.getThisObject() instanceof ViewGroup stack) {
+                    Frame frame = frames.get(stack);
+                    if (frame != null && frame.covered(stack, event)) return true;
+                }
+                return result;
+            }, MotionEvent.class);
+            deoptimize.accept(intercept);
+        }
         installer.hook(hostType.getName(), "onTouchEvent", chain -> {
-            // Observe taps on exposed strips without claiming the gesture or consuming UP.
+            // Native scrolling still receives the complete gesture, including UP and CANCEL.
             Object result = chain.proceed();
             if (active() && chain.getThisObject() instanceof ViewGroup stack) {
                 Frame frame = frames.get(stack);
@@ -177,10 +208,21 @@ final class NotificationStackHooks {
         boolean all = snapshot.enabled(ModuleSettings.NOTIFICATION_STACK_ALL);
         int dp = snapshot.bounded(ModuleSettings.NOTIFICATION_STACK_ANCHOR, NotificationStackLayout.DEFAULT_DP,
                 NotificationStackLayout.MIN_DP, NotificationStackLayout.MAX_DP);
-        if (next == enabled && dp == anchorDp && all == sinkAll) return;
+        int light = snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT,
+                ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT);
+        int dark = snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK,
+                ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT);
+        boolean legacyTint = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT);
+        int day = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED, legacyTint)
+                ? NotificationBackgroundOpacity.color(light, dark, false, true) : 0xbce8ebef;
+        int night = snapshot.enabled(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED, legacyTint)
+                ? NotificationBackgroundOpacity.color(light, dark, true, true) : 0xc5323640;
+        if (next == enabled && dp == anchorDp && all == sinkAll && day == dayColor && night == nightColor) return;
         enabled = next;
         sinkAll = all;
         anchorDp = dp;
+        dayColor = day;
+        nightColor = night;
         failed = false;
         refresh();
     }
@@ -191,50 +233,48 @@ final class NotificationStackHooks {
         for (ViewGroup stack : new ArrayList<>(frames.keySet())) {
             if (stack == null) continue;
             Frame frame = frames.get(stack);
-            if (frame != null) frame.tapping = false;
-            requestUpdate(stack);
+            if (frame != null) {
+                frame.reset();
+                frame.tapping = frame.swiping = false;
+            }
+            stack.invalidate();
         }
     }
 
-    private void requestUpdate(ViewGroup stack) {
-        if (stack == null || !stack.isAttachedToWindow()) return;
-        try {
-            if (updateChildren != null) updateChildren.invoke(stack);
-            else stack.requestLayout();
-        } catch (ReflectiveOperationException | RuntimeException ignored) { stack.requestLayout(); }
-    }
-
     private void disable(Throwable error) {
-        if (!failed) log.accept("Notification stack unavailable, keeping the system layout", error);
+        if (!failed) log.accept("Notification preview unavailable, keeping the system layout", error);
         failed = true;
     }
 
     private static boolean flag(Method method, Object owner) throws ReflectiveOperationException {
-        return method != null && Boolean.TRUE.equals(method.invoke(owner));
+        return owner != null && method != null && Boolean.TRUE.equals(method.invoke(owner));
     }
 
     private static float number(Method method, Object owner, float fallback) throws ReflectiveOperationException {
-        if (method == null) return fallback;
+        if (owner == null || method == null) return fallback;
         Object result = method.invoke(owner);
         return result instanceof Number value ? value.floatValue() : fallback;
     }
 
     private final class Frame implements View.OnLayoutChangeListener {
-        final NotificationStackLayout layout = new NotificationStackLayout();
-        final NotificationStackState.PreviewScales scales = states.new PreviewScales();
-        final NotificationStackContent contents = new NotificationStackContent();
-        final Set<View> foldedOut = Collections.newSetFromMap(new WeakHashMap<>());
-        final ArrayList<Card> rows = new ArrayList<>();
-        final Card shelfCard = new Card();
-        final Card media = new Card();
-        final int[] location = new int[2];
         final WeakReference<ViewGroup> owner;
-        WeakReference<View> button;
-        boolean tapping;
-        float downX, downY;
-        int slop, lastScroll, buttonRange;
+        final NotificationStackLayout layout = new NotificationStackLayout();
+        final NotificationStackPreview preview = new NotificationStackPreview();
+        final ArrayList<Row> rows = new ArrayList<>();
+        final int[] location = new int[2];
+        WeakReference<Object> lastAmbient;
+        WeakReference<View> button, front;
+        boolean tapping, swiping;
+        int slop, buttonRange, dismissId = -1;
+        float downX, downY, crop, density;
 
         Frame(ViewGroup stack) { owner = new WeakReference<>(stack); }
+
+        void reset() {
+            layout.clear();
+            crop = Float.POSITIVE_INFINITY;
+            buttonRange = 0;
+        }
 
         boolean bindButton(View clear) {
             View previous = button == null ? null : button.get();
@@ -247,163 +287,179 @@ final class NotificationStackHooks {
 
         @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
                                               int oldLeft, int oldTop, int oldRight, int oldBottom) {
-            // The floating button can be positioned after the list's first layout.
-            if (active() && (top != oldTop || bottom != oldBottom)) requestUpdate(owner.get());
+            ViewGroup stack = owner.get();
+            if (stack != null && active() && (top != oldTop || bottom != oldBottom)) stack.invalidate();
         }
 
-        void restore() throws ReflectiveOperationException {
-            // Restore the previous model before every native computation, including disable,
-            // rotation and center transitions. Never mutate a window, parent alpha or focus.
-            buttonRange = 0;
-            layout.clear();
-            states.restore(shelfCard);
-            states.restore(media);
-            for (int i = 0; i < rows.size(); i++) states.restore(rows.get(i));
-        }
-
-        float buttonLimit(ViewGroup stack, float top, float density) throws IllegalAccessException {
+        float buttonLimit(ViewGroup stack) throws IllegalAccessException {
             View clear = button == null ? null : button.get();
-            if (clear == null && dismissView != null && dismissView.get(stack) instanceof View view) {
-                clear = view;
-                bindButton(view);
+            if (clear == null || clear.getRootView() != stack.getRootView()) {
+                clear = dismissView != null && dismissView.get(stack) instanceof View view ? view : null;
+                if (clear == null || clear.getRootView() != stack.getRootView()) {
+                    if (dismissId < 0)
+                        dismissId = stack.getResources().getIdentifier("dismiss_view", "id", "com.android.systemui");
+                    clear = dismissId > 0 ? stack.getRootView().findViewById(dismissId) : null;
+                }
+                bindButton(clear);
             }
-            if (clear == null || clear.getHeight() <= 0 || !clear.isShown()
-                    || clear.getRootView() != stack.getRootView()) return Float.POSITIVE_INFINITY;
+            if (clear == null || clear.getHeight() <= 0 || !clear.isShown()) return Float.POSITIVE_INFINITY;
             clear.getLocationInWindow(location);
             int clearTop = location[1];
             stack.getLocationInWindow(location);
             float limit = clearTop - location[1] - 10 * density;
-            return limit > top + 80 * density && limit < stack.getHeight() ? limit : Float.POSITIVE_INFINITY;
+            return limit > 80 * density && limit < stack.getHeight() ? limit : Float.POSITIVE_INFINITY;
         }
 
-        void layout(ViewGroup stack, Object state) throws ReflectiveOperationException {
-            if (state == null || stack.getHeight() <= 0 || flag(filter, stack) || flag(dozing, state)
+        boolean prepare(ViewGroup stack) throws ReflectiveOperationException {
+            reset();
+            Object state = ambientState == null ? null : ambientState.get(stack);
+            if (state == null && lastAmbient != null) state = lastAmbient.get();
+            if (stack.getHeight() <= 0 || flag(filter, stack) || flag(dozing, state)
+                    || flag(clearAll, stack) || (clearing != null && clearing.getBoolean(stack))
                     || number(hideAmount, state, 0) > .001f || number(qsExpansion, state, 0) > .01f
-                    || (tracked != null && tracked.invoke(state) != null)) return;
+                    || (state != null && tracked != null && tracked.invoke(state) != null)) return false;
             boolean locked = flag(onKeyguard, stack) || (status != null && status.getInt(stack) != 0)
                     || (onKeyguard == null && status == null);
-            if (!locked && expanded != null && !expanded.getBoolean(stack)) return;
-            boolean wholeGroup = sinkAll && !locked;
+            if (!locked && expanded != null && !expanded.getBoolean(stack)) return false;
+            int ambientY = (int) number(scrollY, state, 0);
+            int scroll = currentScroll(stack, ambientY);
+            density = stack.getResources().getDisplayMetrics().density;
+            float limit = buttonLimit(stack);
+            boolean moving = swiping || scroll != 0 || ambientY != 0 || flag(dragging, stack);
+            if (moving && !Float.isFinite(limit)) return false;
             int range = (int) number(scrollRange != null ? scrollRange : maxScroll, stack, 0);
-            if (range <= 2 && scrollRange == null && maxScroll == null) {
-                int available = maxLayoutHeight == null ? stack.getHeight() : maxLayoutHeight.getInt(stack);
-                if (available > 0) range = (int) number(contentHeight, stack, 0) - available;
+            if (range <= 2 && !Float.isFinite(limit)) return false;
+            if (moving) {
+                // Do not sort or query every row's state during a drag/fling. Only the
+                // lowest visible row can require extra room above the floating button.
+                View last = null;
+                for (int i = 0; i < stack.getChildCount(); i++) {
+                    View row = stack.getChildAt(i);
+                    if (rowType.isInstance(row) && row.getVisibility() == View.VISIBLE && row.getAlpha() > 0
+                            && (last == null || row.getY() > last.getY())) last = row;
+                }
+                if (last != null) {
+                    Object model = viewState.invoke(last);
+                    if (states.visible(model)) reserveButton(stack, last.getY() + height(last, model), scroll, range, limit);
+                }
+                return Float.isFinite(crop);
             }
-            lastScroll = (int) number(scrollY, state, -1);
-            if (lastScroll < 0) lastScroll = currentScroll(stack, 0);
-            float density = stack.getResources().getDisplayMetrics().density;
-            if (lastScroll < 0) return;
-            float top = number(stackY, state, stack.getPaddingTop());
-            float limit = buttonLimit(stack, top, density);
-            if (!Float.isFinite(limit) && (range <= 2
-                    || lastScroll >= NotificationStackLayout.expandDistance(range, density))) return;
-            float height = number(innerHeight, state, 0);
-            if (height <= 0) height = number(maxHeight, state, stack.getHeight() - top);
-            float bottom = Math.min(limit, Math.min(top + height, stack.getHeight() - stack.getPaddingBottom()));
-            int count = 0;
-            boolean followMedia = false;
+            int count = 0, shelfCount = 0;
             for (int i = 0; i < stack.getChildCount(); i++) {
                 View row = stack.getChildAt(i);
-                if (row.getVisibility() == View.GONE) continue;
-                if (!rowType.isInstance(row)) {
-                    if (wholeGroup && row.getClass().getName().equals(STACK + "MediaContainerView")
-                            && viewState.getDeclaringClass().isInstance(row))
-                        followMedia = states.read(media, viewState.invoke(row), true);
+                if (!rowType.isInstance(row) || row.getVisibility() == View.GONE) continue;
+                Object model = viewState.invoke(row);
+                if (model == null) continue;
+                if (!locked && !states.gone(model) && states.shelf(model)) {
+                    shelfCount++;
                     continue;
                 }
-                // SystemUI turns zero-alpha rows INVISIBLE. Keep our own folded tail in
-                // the calculation, still rejecting native hidden/shelf states in read().
-                if (locked && row.getVisibility() != View.VISIBLE && !foldedOut.contains(row)) continue;
+                if (row.getVisibility() != View.VISIBLE || row.getAlpha() <= 0 || !states.visible(model)) continue;
                 if (flag(pinned, row) || flag(animatingAway, row) || flag(pulsing, row)
-                        || flag(groupExpanded, row) || flag(userLocked, row) || flag(guts, row)) return;
-                if (count == rows.size()) rows.add(new Card());
-                Card card = rows.get(count);
-                if (!states.read(card, viewState.invoke(row), locked)) continue;
-                int small = (int) number(collapsed, row, card.height);
-                if (card.height <= 0) card.height = (int) number(intrinsic, row, small);
-                if (card.height <= 0) continue;
-                card.collapsed = small > 0 ? Math.min(card.height, small) : card.height;
-                card.pivotY = row.getHeight() > 0 ? row.getPivotY() : Float.NaN;
+                        || flag(groupExpanded, row) || flag(userLocked, row) || flag(guts, row)) return false;
+                int height = height(row, model);
+                if (height <= 0 || !Float.isFinite(row.getY())) continue;
+                if (count == rows.size()) rows.add(new Row());
+                Row card = rows.get(count++);
                 card.childIndex = i;
-                count++;
+                card.top = row.getY();
+                card.height = height;
             }
             while (rows.size() > count) rows.remove(rows.size() - 1);
-            if (count == 0) return;
+            if (count == 0) return false;
             rows.sort(BY_Y);
-            // Flyme's floating clear button is outside the list and can overlap the
-            // last row even when SystemUI reports zero scrollable pixels.
-            Card last = rows.get(count - 1);
-            if (Float.isFinite(limit) && !last.shelf && scrollRange != null && scrollRange.getReturnType() == int.class) {
-                int overflow = (int) Math.ceil(last.top + lastScroll + last.height - limit);
-                buttonRange = Math.max(0, Math.min(overflow, range + (int) Math.ceil(stack.getHeight() - limit)));
-                range = Math.max(range, buttonRange);
-            }
-            // Without a usable scroll range, clipping would leave content unreachable.
-            if (range <= 2) return;
-            boolean stacked = layout.arrange(rows, density, anchorDp, wholeGroup, top, bottom, lastScroll, range);
-            if (!stacked && !Float.isFinite(limit)) return;
-            foldedOut.clear();
-            for (int i = 0; i < count; i++) {
-                Card card = rows.get(i);
-                if (stacked && i >= layout.first && (card.opacity > .001f || card.alpha > 0f)) {
-                    states.apply(card, layout.progress);
-                    scales.remember(card);
-                    if (card.opacity > .001f && card.contentAlpha < 1f)
-                        contents.fade(stack.getChildAt(card.childIndex), card.contentAlpha);
-                    if (locked && card.opacity <= .001f && card.alpha > 0)
-                        foldedOut.add(stack.getChildAt(card.childIndex));
-                }
-                if (Float.isFinite(limit)) states.clipAtButton(card, limit);
-            }
-            if (!stacked) return;
-            if (followMedia) {
-                media.y = rows.get(0).y - media.height - 6 * density;
-                if (media.y > media.top) {
-                    media.opacity = media.alpha;
-                    media.displayHeight = media.height;
-                    media.scale = 1f;
-                    states.apply(media, 1f);
+            Row last = rows.get(count - 1);
+            if (Float.isFinite(limit)) range = reserveButton(stack, last.bottom(), scroll, range, limit);
+            if (range <= 2) return false;
+
+            float bottom = Math.min(limit, stack.getHeight() - stack.getPaddingBottom());
+            float inner = number(innerHeight, state, 0);
+            float top = number(stackY, state, stack.getPaddingTop());
+            if (inner > 0 && top + inner > rows.get(0).top + 80 * density) bottom = Math.min(bottom, top + inner);
+            if (layout.arrange(rows, shelfCount, density, anchorDp, sinkAll && !locked, bottom, scroll, range)) {
+                View row = stack.getChildAt(rows.get(layout.first).childIndex);
+                if (row.getWidth() <= 0 || row.getScaleX() != 1f || row.getScaleY() != 1f
+                        || Math.abs(row.getTranslationX()) > 1f) {
+                    layout.clear();
+                } else {
+                    if (front == null || front.get() != row) front = new WeakReference<>(row);
+                    crop = layout.bottom;
                 }
             }
-            if (!locked && shelf != null) {
-                Object footer = shelf.invoke(state);
-                if (footer != null && viewState.getDeclaringClass().isInstance(footer)
-                        && states.read(shelfCard, viewState.invoke(footer), false)) {
-                    shelfCard.opacity = 0f;
-                    states.apply(shelfCard, 0);
-                }
-            }
+            return Float.isFinite(crop);
         }
 
-        boolean isPreview(ViewGroup stack, View row) {
-            if (!layout.canExpand() || !rowType.isInstance(row)) return false;
-            for (int i = layout.first; i < rows.size() && i <= layout.first + NotificationStackLayout.PREVIEWS; i++) {
-                Card card = rows.get(i);
-                if (card.opacity > .01f && stack.getChildAt(card.childIndex) == row) {
-                    try { return card.matches(viewState.invoke(row)) && !flag(pinned, row) && !flag(animatingAway, row); }
-                    catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
-                }
+        int height(View row, Object model) throws ReflectiveOperationException {
+            int actual = (int) number(actualHeight, row, 0);
+            return actual > 0 ? actual : states.height(model);
+        }
+
+        int reserveButton(ViewGroup stack, float end, int scroll, int range, float limit) {
+            // Only crop when the user can reach the last line. The button may be
+            // the only reason a short lockscreen list needs any extra scroll range.
+            int overflow = (int) Math.ceil(end + scroll - limit);
+            if (overflow > range && scrollRange != null && scrollRange.getReturnType() == int.class) {
+                buttonRange = Math.min(overflow, range + (int) Math.ceil(stack.getHeight() - limit));
+                range = Math.max(range, buttonRange);
             }
-            return false;
+            if (range > 2 && overflow <= range && end > limit) crop = limit;
+            return range;
+        }
+
+        void project(ViewGroup stack, Canvas canvas) throws IllegalAccessException {
+            if (layout.folded()) {
+                View row = front.get();
+                if (row == null || row.getParent() != stack) return;
+                float r = radius != null && radius.get(row) instanceof Number value ? value.floatValue() : 24 * density;
+                boolean night = (stack.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                        == Configuration.UI_MODE_NIGHT_YES;
+                preview.draw(canvas, layout, row.getX() + row.getWidth() / 2f, row.getWidth(), r, density,
+                        night ? nightColor : dayColor, night, row.getAlpha());
+            }
+            canvas.clipRect(0, 0, stack.getWidth(), crop);
+            if (layout.offset > 0) canvas.translate(0, layout.offset);
+        }
+
+        boolean covered(ViewGroup stack, MotionEvent event) {
+            View first = front == null ? null : front.get();
+            if (!layout.folded() || first == null || first.getParent() != stack) return false;
+            float start = layout.offset > 0 ? first.getY() : layout.bottom;
+            return event.getY() >= start && event.getX() >= first.getLeft() && event.getX() < first.getRight();
+        }
+
+        boolean inStack(ViewGroup stack, View row) {
+            View first = front == null ? null : front.get();
+            if (!layout.folded() || !rowType.isInstance(row) || first == null
+                    || first.getParent() != stack || row.getY() < first.getY()) return false;
+            try { return !flag(pinned, row) && !flag(animatingAway, row); }
+            catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
         }
 
         void touch(ViewGroup stack, MotionEvent event) {
-            if (!layout.canExpand() || event.getPointerCount() != 1) { tapping = false; return; }
             int action = event.getActionMasked();
             float x = event.getX(), y = event.getY();
             if (action == MotionEvent.ACTION_DOWN) {
-                View first = stack.getChildAt(rows.get(layout.first).childIndex);
-                tapping = first != null && x >= first.getLeft() && x < first.getRight()
-                        && y >= layout.hitTop && y < layout.hitBottom;
+                View first = front == null ? null : front.get();
+                swiping = false;
+                tapping = layout.folded() && first != null && first.getParent() == stack
+                        && x >= first.getLeft() && x < first.getRight()
+                        && y >= layout.top && y < layout.edge(layout.peeks);
                 downX = x;
                 downY = y;
                 slop = ViewConfiguration.get(stack.getContext()).getScaledTouchSlop();
-            } else if (action == MotionEvent.ACTION_CANCEL || Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) {
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_UP && tapping && layout.folded()
+                        && Math.abs(x - downX) <= slop && Math.abs(y - downY) <= slop
+                        && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout()
+                        && y >= layout.top && y < layout.edge(layout.peeks)) expand(stack);
+                if (swiping) stack.invalidate();
+                tapping = swiping = false;
+            } else if (event.getPointerCount() != 1 || Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) {
                 tapping = false;
-            } else if (action == MotionEvent.ACTION_UP && tapping) {
-                tapping = false;
-                if (event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout()
-                        && y >= layout.hitTop && y < layout.hitBottom) expand(stack);
+                if (!swiping && downY - y > slop) {
+                    swiping = true;
+                    stack.invalidate();
+                }
             }
         }
 
@@ -413,18 +469,17 @@ final class NotificationStackHooks {
         }
 
         boolean expand(ViewGroup stack) {
-            if (!layout.canExpand() || !stack.isAttachedToWindow() || !stack.isShown()) return false;
+            if (!layout.folded() || swiping || !stack.isAttachedToWindow() || !stack.isShown()) return false;
             try {
-                int y = currentScroll(stack, lastScroll);
-                int delta = layout.target - y;
-                if (delta <= 1 || y < 0) return false;
+                if (currentScroll(stack, 0) != 0 || flag(dragging, stack)) return false;
+                int delta = layout.target;
                 Object driver = scroller == null ? null : scroller.get(stack);
                 if (animateScroll != null && (driver instanceof OverScroller || driver instanceof Scroller)) {
-                    if (driver instanceof OverScroller over) over.startScroll(stack.getScrollX(), y, 0, delta, 250);
-                    else ((Scroller) driver).startScroll(stack.getScrollX(), y, 0, delta, 250);
+                    if (driver instanceof OverScroller over) over.startScroll(stack.getScrollX(), 0, 0, delta, 250);
+                    else ((Scroller) driver).startScroll(stack.getScrollX(), 0, 0, delta, 250);
                     animateScroll.invoke(stack);
                 } else if (setOwnY != null) {
-                    setOwnY.invoke(stack, layout.target);
+                    setOwnY.invoke(stack, delta);
                 } else return false;
                 tapping = false;
                 return true;
