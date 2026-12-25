@@ -2,11 +2,10 @@ package dev.rikumi.flymemod;
 
 import java.util.List;
 
-/** Full foreground rows and up to two rear edges, in the notification host's local coordinates. */
+/** Resting stack in host coordinates. The native list continues to own every row. */
 final class NotificationStackLayout {
     static final int DEFAULT_DP = 180, MIN_DP = 80, MAX_DP = 400;
-    static final int PREVIEWS = 2;
-    private static final float TWO_LAYERS = 1.8f;
+    static final int PREVIEWS = 3;
 
     static final class Row {
         int childIndex, height;
@@ -15,20 +14,25 @@ final class NotificationStackLayout {
     }
 
     int first = -1, peeks, target;
-    float top, bottom, offset, step;
+    float top, bottom, offset, step, travel;
 
     void clear() {
         first = -1;
         peeks = target = 0;
-        top = bottom = offset = step = 0;
+        top = bottom = offset = step = travel = 0;
     }
 
     boolean folded() { return first >= 0; }
-    float edge(int depth) { return bottom + step * (depth == 2 ? TWO_LAYERS : depth); }
-    static float width(int depth) { return 1f - .065f * depth; }
+    private static float span(int depth) {
+        // Each successive layer exposes less of its lower curve.
+        return depth == 3 ? 2.4f : depth == 2 ? 1.8f : depth;
+    }
 
-    // Never project a resting layout into a scroll. A single native list is responsible
-    // for all card positions, including a fling, a cancelled swipe and a return to the top.
+    float edge(int depth) { return bottom + step * span(depth); }
+    static float width(int depth) { return 1f - .052f * depth; }
+
+    // Pick the front card only at rest. During the gesture it must stay the same
+    // even when another full card would now fit above the clear button.
     boolean arrange(List<Row> rows, int shelfCount, float density, int anchorDp, boolean sinkAll,
                     float limit, int scroll, int range) {
         clear();
@@ -47,23 +51,29 @@ final class NotificationStackLayout {
             float room = limit - row.bottom();
             if (room < 6 * density) break;
             first = i;
-            peeks = Math.min(remaining, room < 12 * density ? 1 : PREVIEWS);
+            peeks = Math.min(remaining, room < 12 * density ? 1 : room < 30 * density ? 2 : PREVIEWS);
             if (sinkAll) break;
         }
         if (!folded()) return false;
         Row front = rows.get(first);
-        float maxStep = (peeks == 1 ? 16 : 14) * density;
-        float span = peeks == 1 ? 1 : TWO_LAYERS;
+        float maxStep = (peeks == 1 ? 24 : peeks == 2 ? 20 : 18) * density;
+        float span = span(peeks);
         if (sinkAll) {
             float anchor = limit - density * Math.max(MIN_DP, Math.min(MAX_DP, anchorDp));
             offset = Math.max(0, Math.min(anchor - front.top, limit - front.bottom() - maxStep * span));
         }
         top = front.top + offset;
         bottom = front.bottom() + offset;
-        // Fit both layers into the room actually left above the clear button.
         step = Math.min(maxStep, (limit - bottom) / span);
-        float reveal = first + 1 < count ? rows.get(first + 1).bottom() - limit : front.height;
-        target = Math.min(range, Math.round(Math.min(200 * density, Math.max(100 * density, reveal))));
+        // End within a card stride even on a long list. A short list must finish
+        // before the native scroller reaches its end stop.
+        float next = first + 1 < count ? rows.get(first + 1).bottom() : front.bottom() + front.height;
+        float stride = Math.max(.82f * (next - front.bottom()), .60f * offset);
+        float desired = Math.min(stride, range * .35f);
+        travel = Math.min(.80f * range, Math.min(144 * density, Math.max(48 * density, desired)));
+        float reveal = next - limit;
+        float tap = Math.min(200 * density, Math.max(100 * density, reveal));
+        target = Math.min(range, (int) Math.ceil(Math.max(tap, travel)));
         return true;
     }
 }

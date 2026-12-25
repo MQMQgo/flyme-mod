@@ -595,7 +595,12 @@ final class TileBackdropBatch {
             Tile tile = regionTiles.get(region);
             // A retained Flyme region can outlive a row skipped by dispatchDraw.
             // Exclude it before computing the batch bounds and the number of shader slots.
-            if (tile != null && tile.folded()) continue;
+            if (tile != null) {
+                NotificationStackLayers.Layer layer = tile.stackLayer;
+                // Snapshot once. Visibility and slot alpha belong to this same composition.
+                tile.stackAlpha = layer == null ? 1f : layer.opacity();
+                if (tile.stackAlpha <= 0f) continue;
+            }
             activeTiles[activeCount] = tile;
             ownedIndices[activeCount++] = i;
         }
@@ -664,7 +669,7 @@ final class TileBackdropBatch {
                 }
             }
             Rect bounds = (Rect) rect.get(region);
-            float tileAlpha = alpha.getFloat(region);
+            float tileAlpha = alpha.getFloat(region) * tile.stackAlpha;
             batch.bounds.union(bounds);
 
             synchronized (tile) {
@@ -841,11 +846,7 @@ final class TileBackdropBatch {
 
     static final class Tile {
         volatile NotificationStackLayers.Layer stackLayer;
-
-        boolean folded() {
-            NotificationStackLayers.Layer layer = stackLayer;
-            return layer != null && layer.folded();
-        }
+        private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
         boolean movingGlass;
         float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, liquidGlass, density = 3f;
@@ -1053,7 +1054,8 @@ final class TileBackdropBatch {
                         float sd = min(max(q.x, q.y), 0.0) + outer - rad;
                         float dens = max(uMediaMeta.z, 1.0);
                         float minHalf = min(halfSize.x, halfSize.y);
-                        float lensH = min(14.0 * dens, minHalf * 0.42);
+                        // Widen the optical band inward without increasing peak displacement.
+                        float lensH = min(16.0 * dens, minHalf * 0.48);
                         const float blurStart = 0.36;
                         float depth = -sd / max(lensH, 1.0);
                         if (sd < 1.0 && -sd < lensH) {
@@ -1074,8 +1076,8 @@ final class TileBackdropBatch {
                             // the transition smooth even with nearest sampling.
                             float scale = min(min(1.0, dens / 3.0), 0.08 * minHalf);
                             // Avoid half-texel ties on either axis at full density.
-                            offset = float2(0.4375, 1.375) * scale;
-                            softness = 0.8125 * smoothstep(blurStart, 1.0, depth);
+                            offset = float2(0.46875, 1.46875) * scale;
+                            softness = 0.875 * smoothstep(blurStart, 1.0, depth);
                         }
                     }
                     half4 bg = sksl_background.eval(samplePos);

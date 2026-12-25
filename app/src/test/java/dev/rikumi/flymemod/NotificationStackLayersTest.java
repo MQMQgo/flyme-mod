@@ -23,6 +23,12 @@ public final class NotificationStackLayersTest {
                 assert stack.folded(fourth) && !stack.folded(third);
                 assert !other.folded(fourth);
                 assert render.submit(() -> !a.folded() && !b.folded() && c.folded()).get();
+                for (float alpha : new float[]{.15f, .53f, 1f, .31f, 0f}) {
+                    stack.reveal(alpha);
+                    assert stack.behind(fourth) && !stack.behind(front);
+                    assert render.submit(() -> a.opacity() == 1 && b.opacity() == 1
+                            && c.opacity() == alpha && c.folded() == (alpha == 0)).get();
+                }
                 // A new notification changes the folded rows and a row is rebound at the front.
                 stack.fold(third);
                 assert !b.folded() && c.folded();

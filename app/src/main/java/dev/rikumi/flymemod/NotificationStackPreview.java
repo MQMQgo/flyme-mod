@@ -4,61 +4,94 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import dev.rikumi.flymemod.NotificationStackMotion.Card;
 
-/** Draw only the exposed outlines and fills. Never draw a hidden notification or its content. */
+/** Reusable rounded backs, also used to occlude the next child as it slides out. */
 final class NotificationStackPreview {
-    private final NotificationCornerPath[] cards = {
-            new NotificationCornerPath(), new NotificationCornerPath(), new NotificationCornerPath()
-    };
+    private final NotificationCornerPath[] shapes = new NotificationCornerPath[NotificationStackLayout.PREVIEWS + 1];
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tailFade = new Paint();
+    private float center, half, radius, density;
 
-    void draw(Canvas canvas, NotificationStackLayout layout, float center, float width,
-              float radius, float density, int color, boolean night, float alpha) {
-        // These are the exposed backs of the stack, not the white fill of the
-        // foreground card. A zero tint still needs a visible edge over wallpaper.
+    NotificationStackPreview() {
+        for (int i = 0; i < shapes.length; i++) shapes[i] = new NotificationCornerPath();
+        tailFade.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+    }
+
+    void prepare(NotificationStackMotion motion, int peeks, float x, float width, float corner, float density) {
+        center = x;
+        half = width / 2;
+        radius = Math.max(0, corner);
+        this.density = density;
+        for (int i = 0; i <= peeks; i++) {
+            Card card = motion.cards[i];
+            float w = half * card.scale, r = radius * card.scale;
+            shapes[i].update(center - w, card.top, center + w, card.bottom, r, r);
+        }
+    }
+
+    // The host has no usable drawChild callback. Fade complete native rows
+    // together on the isolated layer, with no cut through a title or action.
+    void fadeTail(Canvas canvas, NotificationStackMotion motion, int width, int height) {
+        tailFade.setAlpha(Math.round(255 * motion.content));
+        canvas.drawRect(0, (float) Math.ceil(motion.cards[0].bottom), width, height, tailFade);
+    }
+
+    private void behind(Canvas canvas, NotificationStackMotion motion, int depth) {
+        Card previous = motion.cards[depth - 1];
+        if (motion.cards[depth].top >= previous.bottom) return;
+        // A tall rear notification may reach much higher than the previous card.
+        float overlap = Math.min(radius, Math.min(12 * density, (previous.bottom - previous.top) / 2));
+        canvas.clipRect(center - half, previous.bottom - overlap, center + half, motion.cards[depth].bottom);
+        canvas.clipOutPath(shapes[depth - 1].path);
+    }
+
+    void transformChild(Canvas canvas, NotificationStackMotion motion, int depth) {
+        Card card = motion.cards[depth];
+        behind(canvas, motion, depth);
+        if (motion.content < 1f) {
+            canvas.saveLayerAlpha(center - half, card.top, center + half, card.bottom, Math.round(255 * motion.content));
+        }
+        // Transform the complete row, including the Flyme backdrop's RenderNode.
+        canvas.translate(center, card.bottom);
+        canvas.scale(card.scale, card.scale);
+        canvas.translate(-center, -card.nativeBottom);
+    }
+
+    void draw(Canvas canvas, NotificationStackMotion motion, int peeks, int color, boolean night, float alpha) {
+        alpha *= 1 - motion.content;
+        if (alpha <= 0) return;
         int material = night ? color : daylight(color);
-        int save = canvas.save();
-        try {
-            canvas.clipRect(center - width / 2, layout.bottom - 8 * density,
-                    center + width / 2, layout.edge(layout.peeks) + 1);
-            for (int depth = 0; depth <= layout.peeks; depth++) {
-                float scale = NotificationStackLayout.width(depth);
-                float half = width * scale / 2;
-                float edge = layout.edge(depth);
-                float r = radius * scale;
-                Path card = cards[depth].update(center - half, edge - (layout.bottom - layout.top),
-                        center + half, edge, r, r);
-                if (depth > 0) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(material);
-                    paint.setAlpha(Math.round(alpha * (depth == 1 ? 212 : 156)));
-                    canvas.drawPath(card, paint);
-                    paint.setStyle(Paint.Style.STROKE);
-                    // Contact shadow and a thin reflective lip. Keep both inside
-                    // the edge so they never paint over text or the first card.
-                    int shadow = canvas.save();
-                    canvas.clipPath(card);
-                    paint.setColor(Color.BLACK);
-                    paint.setStrokeWidth(8 * density);
-                    paint.setAlpha(Math.round(alpha * (depth == 1 ? 22 : 16)));
-                    canvas.drawPath(cards[depth - 1].path, paint);
-                    paint.setStrokeWidth(3 * density);
-                    paint.setAlpha(Math.round(alpha * (depth == 1 ? 42 : 32)));
-                    canvas.drawPath(cards[depth - 1].path, paint);
-                    paint.setColor(Color.WHITE);
-                    paint.setAlpha(Math.round(alpha * (night ? 55 : 128)));
-                    canvas.drawPath(card, paint);
-                    canvas.restoreToCount(shadow);
-                    paint.setStrokeWidth(density);
-                    paint.setColor(night ? Color.WHITE : Color.BLACK);
-                    paint.setAlpha(Math.round(alpha * (depth == 1 ? 60 : 48)));
-                    canvas.drawPath(card, paint);
+        // Keep the rear material visible at zero fill. Never paint on the front
+        // notification, whose glass and foreground may both be translucent.
+        for (int depth = peeks; depth > 0; depth--) {
+            int save = canvas.save();
+            try {
+                behind(canvas, motion, depth);
+                Path card = shapes[depth].path;
+                float opacity = alpha * (depth == 1 ? 1f : depth == 2 ? .70f : .46f);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(material);
+                paint.setAlpha(Math.round(opacity * (night ? 178 : 194)));
+                canvas.drawPath(card, paint);
+
+                canvas.clipPath(card);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(Color.BLACK);
+                for (int band = 1; band <= 4; band++) {
+                    paint.setStrokeWidth(3 * band * density);
+                    paint.setAlpha(Math.round(opacity * (5 - band) * 4));
+                    canvas.drawPath(shapes[depth - 1].path, paint);
                 }
-                // Never change the foreground, even with a fully transparent notification tint.
-                if (depth < layout.peeks) canvas.clipOutPath(card);
+                paint.setColor(Color.WHITE);
+                paint.setStrokeWidth(1.4f * density);
+                paint.setAlpha(Math.round(opacity * (night ? 48 : 100)));
+                canvas.drawPath(card, paint);
+            } finally {
+                canvas.restoreToCount(save);
             }
-        } finally {
-            canvas.restoreToCount(save);
         }
     }
 

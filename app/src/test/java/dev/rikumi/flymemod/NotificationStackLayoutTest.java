@@ -31,12 +31,12 @@ public final class NotificationStackLayoutTest {
             assert layout.first == 2 && layout.target == 88;
             assert layout.top == 898 && layout.bottom == 1039 && layout.offset == 0;
             assert layout.peeks == count - 3;
-            assert layout.edge(1) == (count == 4 ? 1063 : 1060) && layout.edge(layout.peeks) <= 1095;
+            assert layout.edge(1) == (count == 4 ? 1075 : 1069) && layout.edge(layout.peeks) <= 1095;
             assert NotificationStackLayout.width(0) == 1f;
             assert NotificationStackLayout.width(1) < 1f;
             assert NotificationStackLayout.width(2) < NotificationStackLayout.width(1);
         }
-        // The first pixel of a swipe, not a distance threshold, returns the list to SystemUI.
+        // Only the stationary pass chooses a new front. Motion reuses the previous selection.
         for (int scroll : new int[]{1, 2, 88, 170, 670, 862, 743, 36, 1, -1}) {
             assert !layout.arrange(rows, 0, 1.5f, 180, false, 1095, scroll, 880);
             assert !layout.folded() && layout.peeks == 0 && layout.offset == 0 && layout.target == 0;
@@ -70,7 +70,7 @@ public final class NotificationStackLayoutTest {
                 for (int i = 0; i < 9; i++) rows.get(i).top = 559 + i * 156 - scroll;
                 boolean folded = layout.arrange(rows, 0, 1.5f, 180, false, 1095, scroll, 900);
                 assert folded == (scroll == 0);
-                if (folded) assert layout.first == 2 && layout.peeks == 2;
+                if (folded) assert layout.first == 2 && layout.peeks == 3;
                 for (int i = 0; i < 9; i++) {
                     Row row = rows.get(i);
                     assert row.childIndex == i && row.height == 140 && row.top == 559 + i * 156 - scroll;
@@ -98,7 +98,7 @@ public final class NotificationStackLayoutTest {
         assert !layout.arrange(shortRows, 0, 1, 180, false, 60, 0, 60);
         assert !layout.arrange(shortRows.subList(0, 1), 0, 1, 180, false, 200, 0, 200);
         assert layout.arrange(shortRows.subList(0, 2), 4, 1, 180, false, 200, 0, 200);
-        assert layout.first == 1 && layout.peeks == 2;
+        assert layout.first == 1 && layout.peeks == 3;
 
         Random random = new Random(5127);
         for (int i = 0; i < 5000; i++) {
@@ -112,11 +112,12 @@ public final class NotificationStackLayoutTest {
             assert layout.target <= range && layout.target > 0;
             assert layout.first >= 0 && layout.first < list.size() - 1;
             assert sinkAll || (layout.offset == 0 && layout.top == list.get(layout.first).top);
-            assert layout.peeks > 0 && layout.peeks <= 2;
+            assert layout.peeks > 0 && layout.peeks <= NotificationStackLayout.PREVIEWS;
+            assert layout.travel > 0 && layout.travel <= layout.target;
             assert layout.edge(layout.peeks) <= limit + .001f;
             assert layout.edge(layout.peeks) > layout.bottom;
             if (!sinkAll) assert list.get(layout.first + 1).bottom() + 6 * density > limit;
         }
-        System.out.println("PASS: overflow-only preview, instant release, 200 scroll cycles and 5000 layouts");
+        System.out.println("PASS: overflow-only preview, stable foreground, 200 scroll cycles and 5000 layouts");
     }
 }
