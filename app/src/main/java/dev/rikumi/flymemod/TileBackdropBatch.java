@@ -1041,7 +1041,8 @@ final class TileBackdropBatch {
                     float sat = isNotif > 0.5 ? uMeta.z : uMeta.y;
                     float boost = isNotif > 0.5 ? uMediaMeta.w : uMeta.w;
                     float2 samplePos = p;
-                    float2 split = float2(0.0);
+                    float2 offset = float2(0.0);
+                    float softness = 0.0;
                     if (hitFlags >= 8.0) {
                         float2 halfSize = max((hitBox.zw - hitBox.xy) * 0.5, float2(1.0));
                         float2 center = (hitBox.xy + hitBox.zw) * 0.5;
@@ -1053,8 +1054,10 @@ final class TileBackdropBatch {
                         float dens = max(uMediaMeta.z, 1.0);
                         float minHalf = min(halfSize.x, halfSize.y);
                         float lensH = min(14.0 * dens, minHalf * 0.42);
+                        const float blurStart = 0.36;
+                        float depth = -sd / max(lensH, 1.0);
                         if (sd < 1.0 && -sd < lensH) {
-                            float t = clamp(1.0 + sd / max(lensH, 1.0), 0.0, 1.0);
+                            float t = clamp(1.0 - depth, 0.0, 1.0);
                             float bend = circleMap(t);
                             float2 s = float2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
                             float2 n = q.x > 0.0 && q.y > 0.0 ? s * (q / max(outer, 0.0001))
@@ -1062,14 +1065,34 @@ final class TileBackdropBatch {
                             float refractAmt = min(18.0 * dens, minHalf * 0.35);
                             float2 disp = -n * (refractAmt * bend);
                             samplePos += disp;
-                            split = disp * (0.14 * bend);
+                            // Feather the existing dispersion to zero inside the refracted band.
+                            if (depth < blurStart && mod(uMediaMeta.y, 2.0) < 0.5)
+                                offset = disp * (0.14 * bend * (1.0 - smoothstep(0.16, blurStart, depth)));
+                        }
+                        if (depth > blurStart) {
+                            // Fade in a fixed aperture at the refracted position to keep
+                            // the transition smooth even with nearest sampling.
+                            float scale = min(min(1.0, dens / 3.0), 0.08 * minHalf);
+                            // Avoid half-texel ties on either axis at full density.
+                            offset = float2(0.4375, 1.375) * scale;
+                            softness = 0.8125 * smoothstep(blurStart, 1.0, depth);
                         }
                     }
-                    // Keep the refracted sample during motion. Restore chromatic dispersion at rest.
                     half4 bg = sksl_background.eval(samplePos);
-                    if (mod(uMediaMeta.y, 2.0) < 0.5 && any(notEqual(split, float2(0.0)))) {
-                        bg.r = sksl_background.eval(samplePos + split).r;
-                        bg.b = sksl_background.eval(samplePos - split).b;
+                    if (any(notEqual(offset, float2(0.0)))) {
+                        half4 a = sksl_background.eval(samplePos + offset);
+                        half4 b = sksl_background.eval(samplePos - offset);
+                        if (softness > 0.0) {
+                            // Reuse the rim's two reads. Average both pairs in premultiplied
+                            // RGBA, leaving foreground text, icons and fills untouched.
+                            float2 across = float2(-offset.y, offset.x);
+                            half4 ring = (a + b) + (sksl_background.eval(samplePos + across)
+                                                  + sksl_background.eval(samplePos - across));
+                            bg = mix(bg, ring * 0.25, softness);
+                        } else {
+                            bg.r = a.r;
+                            bg.b = b.b;
+                        }
                     }
                     half3 rgb = min(bg.rgb, half3(bg.a));
                     if (sat != 0.0 || boost != 0.0) {
