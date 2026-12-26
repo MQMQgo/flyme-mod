@@ -14,7 +14,7 @@ README 格式与更新要求：
 
 本分支基于 [Flyme Mod](https://github.com/rikumi/flyme-mod/) 精简，保留桌面、控制中心、通知中心与状态栏功能。Wi-Fi、移动信号和电池显示交给 [FlymeDuo](https://github.com/MQMQgo/FlymeDuo)，挖孔区域的通知与充电提示交给 [FlymeIsland](https://github.com/MQMQgo/FlymeIsland)。两个模块均为可选项。
 
-[下载个人版 APK](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.10) · 从个人版升级可直接覆盖安装，重启手机后生效。与上游同包名，签名不同。首次从上游切换前请导出设置，卸载旧版后安装，再到 LSPosed 启用模块并检查作用域。
+[下载个人版 APK](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.11) · 从个人版升级可直接覆盖安装，重启手机后生效。与上游同包名，签名不同。首次从上游切换前请导出设置，卸载旧版后安装，再到 LSPosed 启用模块并检查作用域。
 
 <img width="4450" height="2499" alt="image" src="https://github.com/user-attachments/assets/62329c74-caad-49a8-96f7-553ab2faa654" />
 
@@ -80,6 +80,7 @@ AI 产生的代码可能无法完全符合开发者预期，请在使用前自�
 - 磁贴轮廓光
 - 实验性液态玻璃
 - 液态玻璃中央模糊半径
+- 液态玻璃中央折射强度
 
 #### 控制中心背景
 
@@ -167,12 +168,15 @@ AI 产生的代码可能无法完全符合开发者预期，请在使用前自�
 - 通知轮廓光
 - 实验性液态玻璃
 - 液态玻璃中央模糊半径
+- 液态玻璃中央折射强度
 
 #### 通知中心主题
 
 - 自定义背景模糊半径
 - 浅色模式通知亮色背景
 - 深色模式通知亮色背景
+- 浅色模式泛白程度
+- 深色模式加深程度
 - 通知背景增色
 - 通知圆角大小
 - 暂无通知提示文字缩小淡出

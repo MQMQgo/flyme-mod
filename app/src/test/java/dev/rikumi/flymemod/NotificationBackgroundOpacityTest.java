@@ -5,6 +5,13 @@ public final class NotificationBackgroundOpacityTest {
         for (boolean blur : new boolean[]{false, true}) {
             for (int p = -5; p <= 105; p++) {
                 int expected = Math.max(0, Math.min(100, p));
+                int glassLight = NotificationBackgroundOpacity.glassColor(p, 100 - p, false);
+                int glassDark = NotificationBackgroundOpacity.glassColor(100 - p, p, true);
+                assert (glassLight >>> 24) == Math.round(255f * expected / 100f);
+                assert (glassDark >>> 24) == (glassLight >>> 24);
+                assert (glassLight & 0x00FFFFFF) == 0x00FFFFFF;
+                if (expected > 0) assert (glassDark & 0x00FFFFFF) == 0;
+                else assert glassLight == glassDark && glassDark != 0;
                 int fill = NotificationBackgroundOpacity.color(p, 15, false, blur);
                 assert (fill & 0x00FFFFFF) == 0x00FFFFFF : "gray underlay at " + p;
                 assert (fill >>> 24) == Math.round(255f * expected / 100f);

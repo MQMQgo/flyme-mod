@@ -5,9 +5,14 @@ import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -15,8 +20,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -49,6 +61,10 @@ internal data class SliderSpec(
             .coerceIn(min, max)
 }
 
+internal data class SliderItem(val title: String, val slider: SliderSpec) : SettingsItem {
+    override val key get() = slider.key
+}
+
 internal data class SwitchItem(
     override val key: String,
     val title: String,
@@ -58,6 +74,8 @@ internal data class SwitchItem(
     val defaultEnabled: Boolean = false,
     val children: List<SettingsItem> = emptyList(),
     val enabledSubtitle: String? = null,
+    val collapsibleChildren: Boolean = false,
+    val glassTint: SliderItem? = null,
 ) : SettingsItem
 
 internal data class SelectItem(
@@ -79,14 +97,97 @@ internal data class CustomItem(
 ) : SettingsItem
 
 @Composable
+internal fun notificationGlassEnabled(): Boolean {
+    val prefs = LocalModulePreferences.current
+    val key = ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS
+    var enabled by remember(prefs) { mutableStateOf(prefs.getBoolean(key, false)) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { source, changed ->
+            if (changed == key || changed == null) enabled = source.getBoolean(key, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return enabled
+}
+
+internal fun SettingsItem.forNotificationGlass(enabled: Boolean): SettingsItem =
+    if (enabled && this is SwitchItem) glassTint ?: this else this
+
+@Composable
 internal fun SettingsItemRow(item: SettingsItem) {
     key(item.key) {
         when (item) {
             is SwitchItem -> SwitchSettingRow(item)
+            is SliderItem -> SliderSettingRow(item)
             is SelectItem -> SelectSettingRow(item)
             is CustomItem -> item.content()
         }
     }
+}
+
+@Composable
+private fun rememberSliderValue(slider: SliderSpec?): MutableState<Int> {
+    val preferences = LocalModulePreferences.current
+    return remember(preferences, slider?.key) {
+        mutableStateOf(if (slider == null) 0 else {
+            val stored = preferences.getInt(slider.key, slider.default)
+            if (slider.preserveStoredValue) stored.coerceIn(slider.min, slider.max) else slider.snap(stored)
+        })
+    }
+}
+
+@Composable
+private fun PreferenceSlider(title: String, slider: SliderSpec, value: MutableState<Int>) {
+    val preferences = LocalModulePreferences.current
+    val context = LocalContext.current
+    val span = (slider.max - slider.min).coerceAtLeast(1)
+    val save: () -> Unit = {
+        preferences.edit().putInt(slider.key, value.value).apply()
+        context.contentResolver.notifyChange(ModuleSettings.URI, null)
+    }
+    FluixSlider(
+        value = (value.value - slider.min).toFloat() / span,
+        referenceValue = ((slider.default - slider.min).toFloat() / span).coerceIn(0f, 1f),
+        onValueChange = { value.value = slider.snap((slider.min + it * span).roundToInt()) },
+        onValueChangeFinished = save,
+        modifier = Modifier.semantics {
+            contentDescription = title
+            stateDescription = slider.format(value.value)
+            progressBarRangeInfo = ProgressBarRangeInfo(
+                value.value.toFloat(), slider.min.toFloat()..slider.max.toFloat(),
+                (span / slider.step - 1).coerceAtLeast(0),
+            )
+            setProgress { target ->
+                val next = slider.snap(target.roundToInt())
+                if (next == value.value) return@setProgress false
+                value.value = next
+                save()
+                true
+            }
+        }.padding(horizontal = 26.dp, vertical = 18.dp),
+    )
+}
+
+@Composable
+private fun SliderSettingRow(item: SliderItem) {
+    val value = rememberSliderValue(item.slider)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = FLUIX_ROW_HPADDING).padding(top = FLUIX_ROW_VPADDING),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            item.title,
+            style = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface),
+            modifier = Modifier.weight(1f),
+        )
+        BasicText(
+            item.slider.format(value.value),
+            style = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+    PreferenceSlider(item.title, item.slider, value)
 }
 
 @Composable
@@ -96,14 +197,10 @@ private fun SwitchSettingRow(
     val context = LocalContext.current
     val preferences = LocalModulePreferences.current
     var checked by remember(preferences, item.key) { mutableStateOf(preferences.getBoolean(item.key, item.defaultEnabled)) }
-    var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
+    var expanded by rememberSaveable(item.key) { mutableStateOf(checked && item.collapsibleChildren) }
     val slider = item.slider
-    var value by remember(preferences, slider?.key) {
-        mutableStateOf(if (slider == null) 0 else {
-            val stored = preferences.getInt(slider.key, slider.default)
-            if (slider.preserveStoredValue) stored.coerceIn(slider.min, slider.max) else slider.snap(stored)
-        })
-    }
+    val value = rememberSliderValue(slider)
+    val canExpand = checked && (slider != null || item.collapsibleChildren)
     FluixSwitchPreference(
         title = item.title,
         subtitle = if (checked) item.enabledSubtitle ?: item.subtitle else item.subtitle,
@@ -117,38 +214,36 @@ private fun SwitchSettingRow(
                 android.widget.Toast.makeText(context, "重启桌面后生效，两套桌面布局分别保存", android.widget.Toast.LENGTH_LONG).show()
             }
         },
-        onTitleClick = if (checked && slider != null) ({ expanded = !expanded }) else null,
+        onTitleClick = if (canExpand) ({ expanded = !expanded }) else null,
         leftTrailingContent = {
             if (checked && slider != null) BasicText(
-                slider.format(value),
+                slider.format(value.value),
                 style = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary),
                 modifier = Modifier.padding(start = 12.dp),
             )
         },
-        showDivider = checked && slider != null && (!slider.dividerOnlyWhenExpanded || expanded),
+        showDivider = canExpand && (slider?.dividerOnlyWhenExpanded != true || expanded),
     )
     if (slider != null) {
         AnimatedVisibility(visible = checked && expanded, enter = expandVertically(), exit = shrinkVertically()) {
-            FluixSlider(
-                value = (value - slider.min).toFloat() / (slider.max - slider.min),
-                referenceValue = ((slider.default - slider.min).toFloat() / (slider.max - slider.min).coerceAtLeast(1)).coerceIn(0f, 1f),
-                onValueChange = {
-                    value = slider.snap((slider.min + it * (slider.max - slider.min)).roundToInt())
-                },
-                onValueChangeFinished = {
-                    preferences.edit().putInt(slider.key, value).apply()
-                    context.contentResolver.notifyChange(ModuleSettings.URI, null)
-                },
-                modifier = Modifier.padding(horizontal = 26.dp, vertical = 18.dp),
-            )
+            PreferenceSlider(item.title, slider, value)
         }
     }
-    if (checked) {
-        item.children.forEach { child ->
-            key(child.key) {
-                FluixItemDivider()
-                SettingsItemRow(child)
-            }
+    if (item.collapsibleChildren) {
+        AnimatedVisibility(visible = checked && expanded, enter = expandVertically(), exit = shrinkVertically()) {
+            Column { ChildSettings(item.children) }
+        }
+    } else if (checked) {
+        ChildSettings(item.children)
+    }
+}
+
+@Composable
+private fun ChildSettings(items: List<SettingsItem>) {
+    items.forEach { child ->
+        key(child.key) {
+            FluixItemDivider()
+            SettingsItemRow(child)
         }
     }
 }

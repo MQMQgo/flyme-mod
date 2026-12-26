@@ -4,11 +4,15 @@ package dev.rikumi.flymemod
 private val FONT_WEIGHTS = listOf(0, 100, 200, 300, 400, 500, 600, 700, 800, 900)
 private val FONT_WEIGHT_NAMES = listOf("跟随系统", "极细（100）", "纤细（200）", "细体（300）", "常规（400）", "中等（500）", "半粗（600）", "粗体（700）", "特粗（800）", "超粗（900）")
 
-private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int) = SwitchItem(
+private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int, refractionKey: String) = SwitchItem(
     key, "实验性液态玻璃",
-    subtitle = "中央模糊半径可单独调节，保留边缘折射",
-    enabledSubtitle = "点击调节中央模糊半径，0 dp 仅保留边缘折射",
-    slider = SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP),
+    subtitle = "中央模糊与折射可分别调节，边缘保持折射",
+    enabledSubtitle = "点击展开或收起中央模糊与折射设置",
+    collapsibleChildren = true,
+    children = listOf(
+        SliderItem("中央模糊半径", SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP)),
+        SliderItem("中央折射强度", SliderSpec(refractionKey, LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
+    ),
 )
 
 internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
@@ -63,7 +67,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
         SettingsGroup("轮廓光", listOf(
             SwitchItem(ModuleSettings.TILES_CONTOUR, "磁贴轮廓光"),
             liquidGlass(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP),
+                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION),
         )),
         SettingsGroup("控制中心背景", listOf(
             SwitchItem(ModuleSettings.DARKEN, "控制中心背景压暗"),
@@ -216,7 +220,8 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
         SettingsGroup("轮廓光", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光"),
             liquidGlass(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP),
+                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP,
+                ModuleSettings.NOTIFICATION_GLASS_REFRACTION),
         )),
         SettingsGroup("通知中心主题", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_BLUR_ENABLED, "自定义背景模糊半径",
@@ -227,12 +232,16 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
             ),
             SwitchItem(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED, "浅色模式通知亮色背景",
                 subtitle = "白色背景的不透明度，0% 全透明，100% 纯白",
+                glassTint = SliderItem("浅色模式泛白程度",
+                    SliderSpec(ModuleSettings.NOTIFICATION_GLASS_WHITE, LiquidGlass.WHITE_DEFAULT, 0, 100, unit = "%")),
                 slider = SliderSpec(
                     ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT, ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT,
                     0, 100, unit = "%", step = 5, preserveStoredValue = true,
                 ),
             ),
             SwitchItem(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED, "深色模式通知亮色背景",
+                glassTint = SliderItem("深色模式加深程度",
+                    SliderSpec(ModuleSettings.NOTIFICATION_GLASS_BLACK, LiquidGlass.BLACK_DEFAULT, 0, 100, unit = "%")),
                 slider = SliderSpec(
                     ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK, ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT,
                     0, 100, unit = "%", step = 5, preserveStoredValue = true,

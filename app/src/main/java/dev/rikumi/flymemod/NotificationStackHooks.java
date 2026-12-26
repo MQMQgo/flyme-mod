@@ -39,7 +39,7 @@ final class NotificationStackHooks {
             pulsing, groupExpanded, userLocked, guts, actualHeight, dragging, clearAll;
     private final NotificationStackState states;
     private final WeakHashMap<ViewGroup, Frame> frames = new WeakHashMap<>();
-    private boolean enabled, failed, sinkAll;
+    private boolean enabled, failed, sinkAll, glass;
     private int anchorDp = NotificationStackLayout.DEFAULT_DP;
     private int dayColor, nightColor;
 
@@ -267,26 +267,26 @@ final class NotificationStackHooks {
         return frame.layers.layer(row);
     }
 
-    void configure(SettingsSnapshot snapshot) {
+    void configure(SettingsSnapshot snapshot, NotificationFill fill) {
         boolean next = snapshot.enabled(ModuleSettings.NOTIFICATION_STACK);
         boolean all = snapshot.enabled(ModuleSettings.NOTIFICATION_STACK_ALL);
         int dp = snapshot.bounded(ModuleSettings.NOTIFICATION_STACK_ANCHOR, NotificationStackLayout.DEFAULT_DP,
                 NotificationStackLayout.MIN_DP, NotificationStackLayout.MAX_DP);
-        int light = snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT,
-                ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT);
-        int dark = snapshot.get(ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK,
-                ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT);
-        boolean legacyTint = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT);
-        int day = snapshot.enabled(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED, legacyTint)
-                ? NotificationBackgroundOpacity.color(light, dark, false, true) : 0xbce8ebef;
-        int night = snapshot.enabled(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED, legacyTint)
-                ? NotificationBackgroundOpacity.color(light, dark, true, true) : 0xc5323640;
-        if (next == enabled && dp == anchorDp && all == sinkAll && day == dayColor && night == nightColor) return;
+        int day = fill.enabled(false) ? fill.color(false, true) : 0xbce8ebef;
+        int night = fill.enabled(true) ? fill.color(true, true) : 0xc5323640;
+        boolean layoutChanged = next != enabled || dp != anchorDp || all != sinkAll;
+        if (!layoutChanged && glass == fill.glass && day == dayColor && night == nightColor) return;
+        glass = fill.glass;
+        dayColor = day;
+        nightColor = night;
+        if (!layoutChanged) {
+            // A tint change should not fold the stack during an ongoing drag.
+            if (enabled) for (ViewGroup stack : frames.keySet()) if (stack != null) stack.invalidate();
+            return;
+        }
         enabled = next;
         sinkAll = all;
         anchorDp = dp;
-        dayColor = day;
-        nightColor = night;
         failed = false;
         refresh();
     }
@@ -573,7 +573,7 @@ final class NotificationStackHooks {
             int save = canvas.save();
             try {
                 if (motion.offset > 0) canvas.translate(0, motion.offset);
-                preview.draw(canvas, motion, layout.peeks, night ? nightColor : dayColor, night, row.getAlpha());
+                preview.draw(canvas, motion, layout.peeks, night ? nightColor : dayColor, night, glass, row.getAlpha());
             } finally {
                 canvas.restoreToCount(save);
             }

@@ -706,9 +706,8 @@ final class TileBackdropBatch {
                     }
                 }
 
-                int flags = 0;
+                int flags = tile.glassFlags;
                 if (isSmooth) flags |= FLAG_SMOOTH;
-                flags |= LiquidGlass.flags(tile.glassBlurDp);
                 movingGlass |= tile.movingGlass;
                 if (!hasDensity && tile.density > 0f) { density = tile.density; hasDensity = true; }
                 if (isNotif) {
@@ -848,7 +847,7 @@ final class TileBackdropBatch {
         private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
         boolean movingGlass;
-        int glassBlurDp = LiquidGlass.OFF;
+        int glassFlags = LiquidGlass.OFF;
         float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, density = 3f;
         boolean hasMediaClips;
         final float[][] corners = new float[4][4], mediaClips = new float[4][4], mediaRadii = new float[4][4];
@@ -1079,29 +1078,42 @@ final class TileBackdropBatch {
                         float sd = min(max(q.x, q.y), 0.0) + outer - rad;
                         float dens = max(uMediaMeta.z, 1.0);
                         float minHalf = min(halfSize.x, halfSize.y);
-                        // Widen the optical band inward without increasing peak displacement.
+                        // The rim bends toward the nearest edge normal. The shallow
+                        // lens underneath bends toward the center of the whole card.
                         float lensH = min(16.0 * dens, minHalf * 0.48);
+                        float refractAmt = min(18.0 * dens, minHalf * 0.35);
                         const float blurStart = 0.36;
                         float depth = -sd / max(lensH, 1.0);
+                        float bend = 0.0;
                         if (sd < 1.0 && -sd < lensH) {
                             float t = clamp(1.0 - depth, 0.0, 1.0);
-                            float bend = circleMap(t);
+                            bend = circleMap(t);
                             float2 s = float2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
                             float2 n = q.x > 0.0 && q.y > 0.0 ? s * (q / max(outer, 0.0001))
                                     : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
-                            float refractAmt = min(18.0 * dens, minHalf * 0.35);
                             float2 disp = -n * (refractAmt * bend);
                             samplePos += disp;
                             // Feather the existing dispersion to zero inside the refracted band.
                             if (depth < blurStart && !moving)
                                 offset = disp * (0.14 * bend * (1.0 - smoothstep(0.16, blurStart, depth)));
                         }
-                        // Bits 4+ hold this surface's radius in dp. Limit the footprint
-                        // on short tiles and fade it in while refraction is still active.
-                        float radiusDp = floor(hitFlags / 16.0);
+                        float strength = floor(hitFlags / 256.0) * 0.01;
+                        if (strength > 0.0) {
+                            // A bounded radial gradient stays continuous across both axes.
+                            // Use the complementary rim weight so peak displacement is
+                            // unchanged, even at 100% or with a zero blur radius.
+                            float2 inward = -local * inversesqrt(dot(local, local) + minHalf * minHalf);
+                            samplePos += inward * (0.60 * refractAmt * strength * (1.0 - bend));
+                        }
+                        float radiusDp = mod(floor(hitFlags / 16.0), 16.0);
                         if (depth > blurStart && radiusDp > 0.0) {
                             softness = smoothstep(blurStart, 1.0, depth);
-                            blurRadius = min(radiusDp * dens, 0.30 * minHalf) * (0.5 + 0.5 * softness);
+                            // Keep the small-radius profile. Bring in only the extra
+                            // spread gradually, past the end of the refracted band.
+                            float target = min(radiusDp * dens, 0.30 * minHalf);
+                            float baseRadius = min(3.0 * dens, target);
+                            blurRadius = baseRadius * (0.5 + 0.5 * softness)
+                                       + (target - baseRadius) * smoothstep(blurStart, 1.45, depth);
                         }
                     }
                     half4 bg = half4(0.0);

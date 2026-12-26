@@ -25,7 +25,7 @@ final class ColorOsMaterialHooks {
     private final TileCornerHooks corners;
     private final Consumer<Context> settings;
     private final BooleanSupplier contourEnabled, splitNetworkEnabled, notificationEnabled;
-    private final IntSupplier notificationLightOpacity, notificationDarkOpacity;
+    private final Supplier<NotificationFill> notificationFill;
     private final ToDoubleFunction<View> notificationRadius;
     private final Map<ImageView, ButtonStyle> notificationButtons = new WeakHashMap<>();
     private final Map<ImageView, DeleteBadgeDrawable> deleteBadges = new WeakHashMap<>();
@@ -48,11 +48,11 @@ final class ColorOsMaterialHooks {
     private final Field outlinePath;
 
     ColorOsMaterialHooks(ClassLoader loader, Consumer<Context> settings,
-            BooleanSupplier contour, BooleanSupplier splitNetwork, BooleanSupplier notification, IntSupplier notificationLightOpacity, IntSupplier notificationDarkOpacity,
+            BooleanSupplier contour, BooleanSupplier splitNetwork, BooleanSupplier notification, Supplier<NotificationFill> notificationFill,
             TileCornerHooks corners, ToDoubleFunction<View> notificationRadius, BiConsumer<String, Throwable> log)
             throws ReflectiveOperationException {
         this.corners = corners; this.loader = loader; this.settings = settings; contourEnabled = contour; splitNetworkEnabled = splitNetwork; notificationEnabled = notification; this.log = log;
-        this.notificationLightOpacity = notificationLightOpacity; this.notificationDarkOpacity = notificationDarkOpacity;
+        this.notificationFill = notificationFill;
         this.notificationRadius = notificationRadius;
         // Carousel clipping follows the card's corner setting, independently of contour lighting.
         mediaSwipeCorners = new MediaSwipeCornerHooks(loader, settings, notificationRadius);
@@ -149,7 +149,7 @@ final class ColorOsMaterialHooks {
                 Rect bounds = background != null ? background.getBounds() : null;
                 if ((bounds == null || bounds.isEmpty()) && notificationBounds != null
                         && ContourInnerLight.isLiquidGlassForScene(ContourInnerLight.SCENE_NOTIFICATION)
-                        && !night(view) && notificationLightOpacity.getAsInt() == 0) {
+                        && Color.alpha(notificationFill.get().color(night(view), true)) == 0) {
                     // A fully transparent tint may leave no drawn background to measure.
                     bounds = (Rect) notificationBounds.invoke(view);
                 }
@@ -366,8 +366,7 @@ final class ColorOsMaterialHooks {
                     view.setImageDrawable(styled);
                 }
                 boolean night = night(view);
-                int fill = NotificationBackgroundOpacity.color(notificationLightOpacity.getAsInt(),
-                        notificationDarkOpacity.getAsInt(), night, true);
+                int fill = notificationFill.get().color(night, true);
                 int glyph = !night && Color.alpha(fill) >= 128 ? 0xFF606060 : Color.WHITE;
                 if (styled.backgroundColor != fill || styled.cross.getColor() != glyph) {
                     styled.backgroundColor = fill;

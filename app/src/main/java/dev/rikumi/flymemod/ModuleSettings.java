@@ -88,6 +88,10 @@ public final class ModuleSettings {
     public static final String NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS = "notification_experimental_liquid_glass";
     public static final String TILE_GLASS_BLUR_DP = "tile_glass_blur_dp";
     public static final String NOTIFICATION_GLASS_BLUR_DP = "notification_glass_blur_dp";
+    public static final String TILE_GLASS_REFRACTION = "tile_glass_refraction_percent";
+    public static final String NOTIFICATION_GLASS_REFRACTION = "notification_glass_refraction_percent";
+    public static final String NOTIFICATION_GLASS_WHITE = "notification_glass_white_percent";
+    public static final String NOTIFICATION_GLASS_BLACK = "notification_glass_black_percent";
     public static final String LIGHT = "light_tile_background";
     public static final String LIGHT_OPACITY = "light_tile_background_opacity";
     public static final int LIGHT_OPACITY_DEFAULT = 15;

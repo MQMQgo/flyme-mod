@@ -255,6 +255,7 @@ private fun CategoryScreen(
     onBack: () -> Unit,
 ) {
     val extraRowSupported = LauncherExtraRowDevice.isSupported(LocalContext.current)
+    val glass = category.id == "notification" && notificationGlassEnabled()
     val listState = rememberScrollState()
     val overscrollOffset = remember { mutableFloatStateOf(0f) }
     Scaffold(
@@ -292,7 +293,7 @@ private fun CategoryScreen(
                 group.items.forEachIndexed { index, item ->
                     FluixCardRow(first = index == 0, last = index == group.items.lastIndex) {
                         if (index > 0) FluixItemDivider()
-                        SettingsItemRow(item)
+                        SettingsItemRow(item.forNotificationGlass(glass))
                     }
                 }
             }

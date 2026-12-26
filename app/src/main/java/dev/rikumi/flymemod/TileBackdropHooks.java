@@ -148,7 +148,7 @@ final class TileBackdropHooks {
     private final NotificationStackHooks stackPreview;
     private final BooleanSupplier tileColorEnabled, enabled;
     private final BooleanSupplier notificationColorEnabled, notificationsEnabled;
-    private final IntSupplier tileGlassBlurDp, notificationGlassBlurDp;
+    private final IntSupplier tileGlassFlags, notificationGlassFlags;
     private final DoubleSupplier notificationSaturation;
     private final Class<?> notificationBackground;
     private final Field notificationDrawable, notificationRadii, notificationRadius, notificationAlpha,
@@ -182,28 +182,29 @@ final class TileBackdropHooks {
     private final Method rowNeedsClip, rowCustomClip, rowClip;
     private static final Map<Long, float[]> CURVE_CACHE = new ConcurrentHashMap<>();
     private final Map<View, WeakReference<State>> states = new WeakHashMap<>();
+    private final Set<View> popupHosts = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private boolean prewarmAttachScheduled;
     private boolean detailShowing;
     private final TileBackdropBatch batchCompositor;
     private volatile boolean batchFailed;
 
-    TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, IntSupplier tileGlassBlurDp,
+    TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, IntSupplier tileGlassFlags,
                       DoubleSupplier saturationAmount, BooleanSupplier notificationColorEnabled,
-                      IntSupplier notificationGlassBlurDp, DoubleSupplier notificationSaturation,
+                      IntSupplier notificationGlassFlags, DoubleSupplier notificationSaturation,
                       IntSupplier networkStyle, TileCornerHooks corners, NotificationStackHooks stackPreview,
                       BiConsumer<String, Throwable> log, Consumer<String> trace)
             throws ReflectiveOperationException {
         this.tileColorEnabled = tileColorEnabled;
-        this.tileGlassBlurDp = tileGlassBlurDp;
-        this.enabled = () -> tileColorEnabled.getAsBoolean() || tileGlassBlurDp.getAsInt() != LiquidGlass.OFF;
+        this.tileGlassFlags = tileGlassFlags;
+        this.enabled = () -> tileColorEnabled.getAsBoolean() || tileGlassFlags.getAsInt() != LiquidGlass.OFF;
         this.log = log; this.trace = trace;
         this.networkStyle = networkStyle; this.corners = corners;
         this.stackPreview = stackPreview;
         this.saturationAmount = saturationAmount;
         this.notificationColorEnabled = notificationColorEnabled;
-        this.notificationGlassBlurDp = notificationGlassBlurDp;
+        this.notificationGlassFlags = notificationGlassFlags;
         this.notificationsEnabled = () -> notificationColorEnabled.getAsBoolean()
-                || notificationGlassBlurDp.getAsInt() != LiquidGlass.OFF;
+                || notificationGlassFlags.getAsInt() != LiquidGlass.OFF;
         this.notificationSaturation = notificationSaturation;
         mediaClass=loader.loadClass("com.flyme.systemui.media.controls.ui.view.MediaCarouseTransitionLayout");
         mediaRadius=mediaClass.getField("mClipCornerRadius");
@@ -429,6 +430,45 @@ final class TileBackdropHooks {
 
     void observeDialog(View view) { observe(view, 3); }
 
+    // Transfer the glass to the row only while it is floating. The stack's native
+    // background can be swapped or clipped to zero while the popup is on screen.
+    void setHeadsUp(View host, HeadsUpBackdrop popup) {
+        if (popup != null) {
+            if (!popupHosts.add(host)) return;
+            State state = new State(host, 0, popup);
+            states.put(host, new WeakReference<>(state));
+            host.addOnAttachStateChangeListener(state);
+            if (host.isAttachedToWindow()) state.onViewAttachedToWindow(host);
+        } else {
+            if (!popupHosts.remove(host)) return;
+            WeakReference<State> ref = states.remove(host);
+            State state = ref == null ? null : ref.get();
+            if (state != null) {
+                state.retired = true;
+                host.removeOnAttachStateChangeListener(state);
+                state.onViewDetachedFromWindow(host);
+            }
+        }
+        // A child's pre-draw listener may already have run this frame.
+        if (!(host instanceof ViewGroup group)) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            WeakReference<State> ref = states.get(group.getChildAt(i));
+            if (ref == null) continue;
+            State state = ref.get();
+            if (state != null && state.notification && state.popup == null) state.update();
+        }
+    }
+
+    private boolean coveredByPopup(View view) {
+        if (popupHosts.isEmpty()) return false;
+        for (android.view.ViewParent parent = view.getParent(); parent instanceof View ancestor;
+             parent = ancestor.getParent()) {
+            if (popupHosts.contains(ancestor)) return true;
+            if (notificationStack.isInstance(ancestor)) break;
+        }
+        return false;
+    }
+
     private void observe(View view, int networkRole) {
         if (view != null && corners != null && networkRole != 3 && !mediaClass.isInstance(view) && !notificationBackground.isInstance(view)) corners.observe(view, networkRole);
         if (view == null) return;
@@ -438,7 +478,7 @@ final class TileBackdropHooks {
             if (notificationBackground.isInstance(view) || mediaClass.isInstance(view)) existing.update();
             return;
         }
-        State state = new State(view, networkRole);
+        State state = new State(view, networkRole, null);
         states.put(view, new WeakReference<>(state));
         view.addOnAttachStateChangeListener(state);
         if (notificationBackground.isInstance(view) || mediaClass.isInstance(view)) view.addOnLayoutChangeListener(state);
@@ -530,7 +570,7 @@ final class TileBackdropHooks {
         float previousRadius = -1, previousSmoothness = -1;
         float previousSaturation = -1;
         float previousBrightnessBoost = -1;
-        int previousGlassBlurDp = Integer.MIN_VALUE;
+        int previousGlassFlags = Integer.MIN_VALUE;
         boolean previousMovingGlass;
         int appliedAlpha = -1;
         boolean appliedVisible;
@@ -540,6 +580,8 @@ final class TileBackdropHooks {
         final int networkRole;
         final boolean slider;
         final boolean notification, media;
+        final HeadsUpBackdrop popup;
+        boolean retired;
         final RectF[] mediaClips={new RectF(),new RectF(),new RectF(),new RectF()};
         final float[][] mediaClipRadii=new float[4][4];
         final float[][] appliedMediaClips=new float[4][8];
@@ -549,10 +591,11 @@ final class TileBackdropHooks {
         final TileBackdropBatch.Tile tileData = new TileBackdropBatch.Tile();
         long lastClipFrame = -1L;
         final int backgroundId, radiusId;
-        State(View view, int networkRole) {
+        State(View view, int networkRole, HeadsUpBackdrop popup) {
             owner = new WeakReference<>(view); this.networkRole = networkRole;
+            this.popup = popup;
             slider = view.getClass().getName().equals(SLIDER_OWNER);
-            notification = notificationBackground.isInstance(view);
+            notification = popup != null || notificationBackground.isInstance(view);
             media = mediaClass.isInstance(view);
             backgroundId = view.getResources().getIdentifier("background", "id", "com.android.systemui");
             radiusId = slider ? view.getResources().getIdentifier("qs_corner_radius", "dimen", "com.android.systemui") : 0;
@@ -581,7 +624,7 @@ final class TileBackdropHooks {
         }
         @Override public boolean onPreDraw() {
             View view = owner.get();
-            if (view == null) return true;
+            if (view == null || retired) return true;
             if (!(notification || media ? notificationsEnabled : enabled).getAsBoolean()) {
                 if (effect != null) remove(view);
                 return true;
@@ -591,7 +634,7 @@ final class TileBackdropHooks {
                 return true;
             }
             ShadeMotionBudget.beginFrameIfNeeded();
-            if (ShadeMotionBudget.isAnimating() && effect != null && !appliedBounds.isEmpty()
+            if (popup == null && ShadeMotionBudget.isAnimating() && effect != null && !appliedBounds.isEmpty()
                     && !ShadeMotionBudget.hasBudget(ShadeMotionBudget.BACKDROP_BUDGET_NANOS)) {
                 ShadeMotionBudget.markDeferred();
                 return true;
@@ -611,7 +654,7 @@ final class TileBackdropHooks {
             previousRadius = previousSmoothness = -1;
             previousSaturation = -1;
             previousBrightnessBoost = -1;
-            previousGlassBlurDp = Integer.MIN_VALUE;
+            previousGlassFlags = Integer.MIN_VALUE;
             appliedAlpha = -1;
             previousDensity = -1;
             drawableRenderable = false;
@@ -666,7 +709,12 @@ final class TileBackdropHooks {
         }
         void update() {
             View view = owner.get();
-            if (view == null) return;
+            if (view == null || retired) return;
+            if (notification && (popup != null ? notificationGlassFlags.getAsInt() == LiquidGlass.OFF
+                    : coveredByPopup(view))) {
+                if (effect != null && drawableRenderable) setEffectVisibility(false, 0);
+                return;
+            }
             if (!(notification || media ? notificationsEnabled : enabled).getAsBoolean() || !view.isAttachedToWindow()) {
                 if (effect != null) remove(view);
                 return;
@@ -702,7 +750,7 @@ final class TileBackdropHooks {
                 if (notification) {
                     // SystemUI's card fade is independent of the user-selected fill alpha.
                     // A transparent white tint must still refract the backdrop.
-                    alpha *= notificationAlpha.getInt(view) / 255f;
+                    alpha *= popup != null ? popup.alpha : notificationAlpha.getInt(view) / 255f;
                     if (alpha <= 0f) {
                         if (effect != null) setEffectVisibility(false, 0);
                         return;
@@ -722,7 +770,7 @@ final class TileBackdropHooks {
                     return;
                 }
                 Drawable background = view.getBackground();
-                if (notification) background = (Drawable)notificationDrawable.get(view);
+                if (notification && popup == null) background = (Drawable)notificationDrawable.get(view);
                 else if (tileBackground.getDeclaringClass().isInstance(view)) background = (Drawable) tileBackground.get(view);
                 else if (customTileBackground.getDeclaringClass().isInstance(view))
                     background = (Drawable) customTileBackground.get(view);
@@ -734,8 +782,12 @@ final class TileBackdropHooks {
                 boolean smooth = smoothDrawable.isInstance(background);
                 float radius = 0, smoothing = 0;
                 int cachedNotificationActualHeight = -1;
-                if (notification) {
-                    if (background == null && notificationGlassBlurDp.getAsInt() == LiquidGlass.OFF) { remove(view); return; }
+                if (popup != null) {
+                    bounds.set(popup.bounds);
+                    radius = popup.radius;
+                    smooth = false;
+                } else if (notification) {
+                    if (background == null && notificationGlassFlags.getAsInt() == LiquidGlass.OFF) { remove(view); return; }
                     cachedNotificationActualHeight = ((Number)notificationActualHeight.invoke(view)).intValue();
                     NotificationBackdropGeometry.setBounds(bounds, view.getWidth(),
                             ((Number)notificationActualWidth.invoke(view)).intValue(),
@@ -784,7 +836,9 @@ final class TileBackdropHooks {
                     if (effect != null) setEffectVisibility(false,0);
                     return;
                 }
-                if (notification && !notificationExpanding.getBoolean(view))
+                if (popup != null)
+                    intersectClip(popup.clip.left, popup.clip.top, popup.clip.right, popup.clip.bottom);
+                else if (notification && !notificationExpanding.getBoolean(view))
                     intersectClip(bounds.left,notificationClipTop.getInt(view),bounds.right,
                             cachedNotificationActualHeight-notificationClipBottom.getInt(view));
                 if (!notification && !media && networkRole != 3 && corners != null && corners.isEnabled()) {
@@ -816,9 +870,8 @@ final class TileBackdropHooks {
                 }
                 if (media) dataChanged |= updateMediaUniforms();
                 if (notification) {
-                    float[] radii=(float[])notificationRadii.get(view);
-
-                    boolean uniform=!(notificationDrawable.get(view) instanceof LayerDrawable);
+                    float[] radii=popup == null ? (float[])notificationRadii.get(view) : null;
+                    boolean uniform=radii == null || !(notificationDrawable.get(view) instanceof LayerDrawable);
                     float a=uniform?radius:radii[0], b=uniform?radius:radii[2];
                     float c=uniform?radius:radii[4], d=uniform?radius:radii[6];
                     if (appliedNotificationCorners[0]!=a || appliedNotificationCorners[1]!=b
@@ -892,7 +945,7 @@ final class TileBackdropHooks {
                 }
                 visible = !visibleBounds.isEmpty();
                 boolean colorOn = (notification || media ? notificationColorEnabled : tileColorEnabled).getAsBoolean();
-                int glassBlurDp = (notification || media ? notificationGlassBlurDp : tileGlassBlurDp).getAsInt();
+                int glassFlags = (notification || media ? notificationGlassFlags : tileGlassFlags).getAsInt();
                 float saturation = colorOn ? (float) Math.max(0.0, Math.min(1.0,
                         (notification || media ? notificationSaturation : saturationAmount).getAsDouble())) : 0f;
                 if (saturation != previousSaturation) {
@@ -907,13 +960,13 @@ final class TileBackdropHooks {
                     previousBrightnessBoost = brightnessBoost;
                     dataChanged = true;
                 }
-                boolean movingGlass = glassBlurDp != LiquidGlass.OFF && motion;
-                if (glassBlurDp != previousGlassBlurDp || movingGlass != previousMovingGlass) {
+                boolean movingGlass = glassFlags != LiquidGlass.OFF && motion;
+                if (glassFlags != previousGlassFlags || movingGlass != previousMovingGlass) {
                     synchronized (tileData) {
-                        tileData.glassBlurDp = glassBlurDp;
+                        tileData.glassFlags = glassFlags;
                         tileData.movingGlass = movingGlass;
                     }
-                    previousGlassBlurDp = glassBlurDp;
+                    previousGlassFlags = glassFlags;
                     previousMovingGlass = movingGlass;
                     if (movingGlass) ShadeMotionBudget.markDeferred();
                     dataChanged = true;
@@ -995,6 +1048,9 @@ final class TileBackdropHooks {
                     if (bounds.isEmpty()) {visibleBounds.setEmpty();return;}
                 }
                 if (notification && notificationStack.isInstance(ancestor)) {
+                    // A pinned popup is rendered outside the collapsed shade. Its
+                    // row clip and the enclosing window still bound the effect.
+                    if (popup != null) continue;
                     // Child is the top-level row, also for backgrounds inside a notification group.
                     if (stackPreview != null && ancestor instanceof ViewGroup stack)
                         stackLayer = stackPreview.layerFor(stack, child);

@@ -30,8 +30,10 @@ internal object SettingsBackup {
                     is SwitchItem -> {
                         put(item.key, Boolean::class.javaObjectType)
                         item.slider?.let { put(it.key, Int::class.javaObjectType) }
+                        item.glassTint?.let(::include)
                         item.children.forEach(::include)
                     }
+                    is SliderItem -> put(item.key, Int::class.javaObjectType)
                     is SelectItem -> put(item.key, Int::class.javaObjectType)
                     is CustomItem -> Unit
                 }

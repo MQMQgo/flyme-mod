@@ -60,12 +60,14 @@ final class NotificationStackPreview {
         canvas.translate(-center, -card.nativeBottom);
     }
 
-    void draw(Canvas canvas, NotificationStackMotion motion, int peeks, int color, boolean night, float alpha) {
+    void draw(Canvas canvas, NotificationStackMotion motion, int peeks, int color, boolean night, boolean glass, float alpha) {
         alpha *= 1 - motion.content;
         if (alpha <= 0) return;
-        int material = night ? color : daylight(color);
-        // Keep the rear material visible at zero fill. Never paint on the front
-        // notification, whose glass and foreground may both be translucent.
+        // Folded backs have no live backdrop. Keep a translucent material behind
+        // the exposed rim, clipped entirely out of the actual notification.
+        int material = !night ? daylight(color) : glass ? nightGlass(color) : color;
+        int fillAlpha = night ? 178 : 194;
+        if (glass) fillAlpha = 96 + (fillAlpha - 96) * Color.alpha(color) / 255;
         for (int depth = peeks; depth > 0; depth--) {
             int save = canvas.save();
             try {
@@ -74,7 +76,7 @@ final class NotificationStackPreview {
                 float opacity = alpha * (depth == 1 ? 1f : depth == 2 ? .70f : .46f);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(material);
-                paint.setAlpha(Math.round(opacity * (night ? 178 : 194)));
+                paint.setAlpha(Math.round(opacity * fillAlpha));
                 canvas.drawPath(card, paint);
 
                 canvas.clipPath(card);
@@ -101,5 +103,10 @@ final class NotificationStackPreview {
         return Color.rgb((183 * glass + Color.red(color) * tint) / 255,
                 (196 * glass + Color.green(color) * tint) / 255,
                 (213 * glass + Color.blue(color) * tint) / 255);
+    }
+
+    private static int nightGlass(int color) {
+        int glass = 255 - Color.alpha(color);
+        return Color.rgb(50 * glass / 255, 54 * glass / 255, 64 * glass / 255);
     }
 }
