@@ -217,8 +217,8 @@ public final class XposedInit extends XposedModule {
     private OutsideSmallTileLabelHooks activeOutsideSmallTileLabelHooks;
     private NetworkTileHooks activeNetworkTileHooks;
     private boolean colorOsContourEnabled;
-    private volatile boolean experimentalLiquidGlassEnabled;
-    private volatile boolean notificationLiquidGlassEnabled;
+    private volatile int tileGlassBlurDp = LiquidGlass.OFF;
+    private volatile int notificationGlassBlurDp = LiquidGlass.OFF;
     private ColorOsMaterialHooks activeColorOsMaterialHooks;
     private LauncherContourHooks activeLauncherContourHooks;
     private boolean notificationContourEnabled;
@@ -1113,9 +1113,9 @@ public final class XposedInit extends XposedModule {
         }
         try {
             activeTileBackdropHooks = new TileBackdropHooks(loader, () -> tileBackgroundColorEnabled,
-                    () -> experimentalLiquidGlassEnabled,
+                    () -> tileGlassBlurDp,
                     () -> tileBackgroundSaturation / 100.0, () -> notificationBackgroundColorEnabled,
-                    () -> notificationLiquidGlassEnabled,
+                    () -> notificationGlassBlurDp,
                     () -> notificationBackgroundSaturation / 100.0, () -> networkSplitStyle, activeTileCornerHooks, notificationStack,
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error),
                     message -> log(Log.INFO, "FlymeMod", message));
@@ -3232,10 +3232,12 @@ public final class XposedInit extends XposedModule {
                 ModuleSettings.TILE_BACKGROUND_SATURATION_MIN, ModuleSettings.TILE_BACKGROUND_SATURATION_MAX);
         notificationContourEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CONTOUR);
         colorOsContourEnabled = snapshot.enabled(ModuleSettings.TILES_CONTOUR);
-        experimentalLiquidGlassEnabled = snapshot.enabled(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS);
-        notificationLiquidGlassEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS);
-        ContourInnerLight.setControlCenterLiquidGlass(experimentalLiquidGlassEnabled);
-        ContourInnerLight.setNotificationLiquidGlass(notificationLiquidGlassEnabled);
+        tileGlassBlurDp = LiquidGlass.read(snapshot, ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
+                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP);
+        notificationGlassBlurDp = LiquidGlass.read(snapshot, ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
+                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP);
+        ContourInnerLight.setControlCenterLiquidGlass(tileGlassBlurDp != LiquidGlass.OFF);
+        ContourInnerLight.setNotificationLiquidGlass(notificationGlassBlurDp != LiquidGlass.OFF);
         lightBackgroundOpacity = snapshot.bounded(ModuleSettings.LIGHT_OPACITY,
                 ModuleSettings.LIGHT_OPACITY_DEFAULT, 0, ModuleSettings.LIGHT_OPACITY_MAX);
         darkenEnabled = snapshot.enabled(ModuleSettings.DARKEN);

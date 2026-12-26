@@ -38,7 +38,6 @@ final class TileBackdropBatch {
     private static final int FLAG_SMOOTH = 1;
     private static final int FLAG_HOLE = 2;
     private static final int FLAG_NOTIF = 4;
-    private static final int FLAG_LIQUID = 8;
 
     private final Field id, rect, alpha, uniforms, drawableRect, scalarMap, vectorMap;
     private final Constructor<?> regionConstructor;
@@ -709,7 +708,7 @@ final class TileBackdropBatch {
 
                 int flags = 0;
                 if (isSmooth) flags |= FLAG_SMOOTH;
-                if (tile.liquidGlass > 0.5f) flags |= FLAG_LIQUID;
+                flags |= LiquidGlass.flags(tile.glassBlurDp);
                 movingGlass |= tile.movingGlass;
                 if (!hasDensity && tile.density > 0f) { density = tile.density; hasDensity = true; }
                 if (isNotif) {
@@ -849,7 +848,8 @@ final class TileBackdropBatch {
         private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
         boolean movingGlass;
-        float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, liquidGlass, density = 3f;
+        int glassBlurDp = LiquidGlass.OFF;
+        float radius, smooth, saturation = 1f, width, height, notification, brightnessBoost, density = 3f;
         boolean hasMediaClips;
         final float[][] corners = new float[4][4], mediaClips = new float[4][4], mediaRadii = new float[4][4];
         final float[] clip = new float[4];
@@ -983,6 +983,29 @@ final class TileBackdropBatch {
                 float circleMap(float x) {
                     return 1.0 - sqrt(max(0.0, 1.0 - x * x));
                 }
+                half4 backdropPair(float2 at, float2 d) {
+                    return sksl_background.eval(at + d) + sksl_background.eval(at - d);
+                }
+                half4 glassBlur(float2 p, float2 at, float radius, bool moving, bool notification) {
+                    // Interleave directions across screen pixels to avoid repeated edges.
+                    // The parabolic half-turn is anchored to the screen, with no per-frame
+                    // random seed or trigonometry. 0.968 normalizes the average length.
+                    float t = fract(dot(floor(p), float2(0.244140625, 0.43359375))) * 2.0 - 1.0;
+                    float2 u = float2(t * (2.0 - abs(t)), 1.0 - t * t) * (0.968 * radius);
+                    float2 v = float2(-u.y, u.x);
+                    // Opposite pairs keep the centroid at the refracted point. Each
+                    // group of four taps has the same radial second moment (sum of
+                    // squared pair offsets = 0.64), so changing quality preserves blur.
+                    half4 sum = backdropPair(at, 0.20457 * u + 0.31588 * v)
+                              + backdropPair(at, 0.54621 * u - 0.44725 * v);
+                    if (moving && !notification) return sum * 0.25;
+                    sum += backdropPair(at, -0.13898 * u + 0.16456 * v)
+                         + backdropPair(at,  0.61634 * u + 0.46230 * v);
+                    if (moving || !notification) return sum * 0.125;
+                    sum += backdropPair(at, 0.48713 * u)
+                         + backdropPair(at, -0.04720 * u + 0.63284 * v);
+                    return sum * (1.0 / 12.0);
+                }
                 half4 main(float2 p) {
                     half4 layer = sksl_layer.eval(p);
                     if (layer.a >= 1.0) return layer;
@@ -1043,6 +1066,8 @@ final class TileBackdropBatch {
                     float boost = isNotif > 0.5 ? uMediaMeta.w : uMeta.w;
                     float2 samplePos = p;
                     float2 offset = float2(0.0);
+                    bool moving = mod(uMediaMeta.y, 2.0) > 0.5;
+                    float blurRadius = 0.0;
                     float softness = 0.0;
                     if (hitFlags >= 8.0) {
                         float2 halfSize = max((hitBox.zw - hitBox.xy) * 0.5, float2(1.0));
@@ -1068,33 +1093,25 @@ final class TileBackdropBatch {
                             float2 disp = -n * (refractAmt * bend);
                             samplePos += disp;
                             // Feather the existing dispersion to zero inside the refracted band.
-                            if (depth < blurStart && mod(uMediaMeta.y, 2.0) < 0.5)
+                            if (depth < blurStart && !moving)
                                 offset = disp * (0.14 * bend * (1.0 - smoothstep(0.16, blurStart, depth)));
                         }
-                        if (depth > blurStart) {
-                            // Fade in a fixed aperture at the refracted position to keep
-                            // the transition smooth even with nearest sampling.
-                            float scale = min(min(1.0, dens / 3.0), 0.08 * minHalf);
-                            // Avoid half-texel ties on either axis at full density.
-                            offset = float2(0.46875, 1.46875) * scale;
-                            softness = 0.875 * smoothstep(blurStart, 1.0, depth);
+                        // Bits 4+ hold this surface's radius in dp. Limit the footprint
+                        // on short tiles and fade it in while refraction is still active.
+                        float radiusDp = floor(hitFlags / 16.0);
+                        if (depth > blurStart && radiusDp > 0.0) {
+                            softness = smoothstep(blurStart, 1.0, depth);
+                            blurRadius = min(radiusDp * dens, 0.30 * minHalf) * (0.5 + 0.5 * softness);
                         }
                     }
-                    half4 bg = sksl_background.eval(samplePos);
-                    if (any(notEqual(offset, float2(0.0)))) {
-                        half4 a = sksl_background.eval(samplePos + offset);
-                        half4 b = sksl_background.eval(samplePos - offset);
-                        if (softness > 0.0) {
-                            // Reuse the rim's two reads. Average both pairs in premultiplied
-                            // RGBA, leaving foreground text, icons and fills untouched.
-                            float2 across = float2(-offset.y, offset.x);
-                            half4 ring = (a + b) + (sksl_background.eval(samplePos + across)
-                                                  + sksl_background.eval(samplePos - across));
-                            bg = mix(bg, ring * 0.25, softness);
-                        } else {
-                            bg.r = a.r;
-                            bg.b = b.b;
-                        }
+                    half4 bg = half4(0.0);
+                    if (softness < 1.0) bg = sksl_background.eval(samplePos);
+                    if (softness > 0.0) {
+                        half4 blurred = glassBlur(p, samplePos, blurRadius, moving, isNotif > 0.5);
+                        bg = mix(bg, blurred, softness);
+                    } else if (any(notEqual(offset, float2(0.0)))) {
+                        bg.r = sksl_background.eval(samplePos + offset).r;
+                        bg.b = sksl_background.eval(samplePos - offset).b;
                     }
                     half3 rgb = min(bg.rgb, half3(bg.a));
                     if (sat != 0.0 || boost != 0.0) {

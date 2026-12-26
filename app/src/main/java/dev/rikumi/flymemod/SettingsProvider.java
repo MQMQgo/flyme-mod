@@ -127,6 +127,10 @@ public final class SettingsProvider extends ContentProvider {
         for (String key : SWITCH_KEYS) row.put(key, prefs.getBoolean(key, false) ? 1 : 0);
         row.put(ModuleSettings.WHITE_ACTIVE, ModuleSettings.controlCenterStyle(prefs) != 0 ? 1 : 0);
         row.put(ModuleSettings.BLUR_RADIUS, prefs.getInt(ModuleSettings.BLUR_RADIUS, ModuleSettings.BLUR_DEFAULT));
+        row.put(ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.clamp(prefs.getInt(
+                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP)));
+        row.put(ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.clamp(prefs.getInt(
+                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP)));
         row.put(ModuleSettings.FOLDER_RADIUS, prefs.getInt(ModuleSettings.FOLDER_RADIUS, ModuleSettings.FOLDER_RADIUS_DEFAULT));
         row.put(ModuleSettings.VOLUME_FIRST_FOUR, prefs.getInt(ModuleSettings.VOLUME_FIRST_FOUR, 0));
         row.put(ModuleSettings.STATUS_BAR_CLOCK_FONT, prefs.getInt(ModuleSettings.STATUS_BAR_CLOCK_FONT, 0));

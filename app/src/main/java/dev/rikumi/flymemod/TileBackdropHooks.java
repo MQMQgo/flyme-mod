@@ -146,8 +146,9 @@ final class TileBackdropHooks {
     private final Map<Object,Long> mediaEffects = new WeakHashMap<>();
     private final TileCornerHooks corners;
     private final NotificationStackHooks stackPreview;
-    private final BooleanSupplier tileColorEnabled, tileLiquidEnabled, enabled;
-    private final BooleanSupplier notificationColorEnabled, notificationLiquidEnabled, notificationsEnabled;
+    private final BooleanSupplier tileColorEnabled, enabled;
+    private final BooleanSupplier notificationColorEnabled, notificationsEnabled;
+    private final IntSupplier tileGlassBlurDp, notificationGlassBlurDp;
     private final DoubleSupplier notificationSaturation;
     private final Class<?> notificationBackground;
     private final Field notificationDrawable, notificationRadii, notificationRadius, notificationAlpha,
@@ -186,20 +187,23 @@ final class TileBackdropHooks {
     private final TileBackdropBatch batchCompositor;
     private volatile boolean batchFailed;
 
-    TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, BooleanSupplier tileLiquidEnabled,
+    TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, IntSupplier tileGlassBlurDp,
                       DoubleSupplier saturationAmount, BooleanSupplier notificationColorEnabled,
-                      BooleanSupplier notificationLiquidEnabled, DoubleSupplier notificationSaturation,
+                      IntSupplier notificationGlassBlurDp, DoubleSupplier notificationSaturation,
                       IntSupplier networkStyle, TileCornerHooks corners, NotificationStackHooks stackPreview,
                       BiConsumer<String, Throwable> log, Consumer<String> trace)
             throws ReflectiveOperationException {
-        this.tileColorEnabled = tileColorEnabled; this.tileLiquidEnabled = tileLiquidEnabled;
-        this.enabled = () -> tileColorEnabled.getAsBoolean() || tileLiquidEnabled.getAsBoolean();
+        this.tileColorEnabled = tileColorEnabled;
+        this.tileGlassBlurDp = tileGlassBlurDp;
+        this.enabled = () -> tileColorEnabled.getAsBoolean() || tileGlassBlurDp.getAsInt() != LiquidGlass.OFF;
         this.log = log; this.trace = trace;
         this.networkStyle = networkStyle; this.corners = corners;
         this.stackPreview = stackPreview;
         this.saturationAmount = saturationAmount;
-        this.notificationColorEnabled = notificationColorEnabled; this.notificationLiquidEnabled = notificationLiquidEnabled;
-        this.notificationsEnabled = () -> notificationColorEnabled.getAsBoolean() || notificationLiquidEnabled.getAsBoolean();
+        this.notificationColorEnabled = notificationColorEnabled;
+        this.notificationGlassBlurDp = notificationGlassBlurDp;
+        this.notificationsEnabled = () -> notificationColorEnabled.getAsBoolean()
+                || notificationGlassBlurDp.getAsInt() != LiquidGlass.OFF;
         this.notificationSaturation = notificationSaturation;
         mediaClass=loader.loadClass("com.flyme.systemui.media.controls.ui.view.MediaCarouseTransitionLayout");
         mediaRadius=mediaClass.getField("mClipCornerRadius");
@@ -526,7 +530,7 @@ final class TileBackdropHooks {
         float previousRadius = -1, previousSmoothness = -1;
         float previousSaturation = -1;
         float previousBrightnessBoost = -1;
-        float previousLiquid = -1;
+        int previousGlassBlurDp = Integer.MIN_VALUE;
         boolean previousMovingGlass;
         int appliedAlpha = -1;
         boolean appliedVisible;
@@ -607,7 +611,7 @@ final class TileBackdropHooks {
             previousRadius = previousSmoothness = -1;
             previousSaturation = -1;
             previousBrightnessBoost = -1;
-            previousLiquid = -1;
+            previousGlassBlurDp = Integer.MIN_VALUE;
             appliedAlpha = -1;
             previousDensity = -1;
             drawableRenderable = false;
@@ -731,7 +735,7 @@ final class TileBackdropHooks {
                 float radius = 0, smoothing = 0;
                 int cachedNotificationActualHeight = -1;
                 if (notification) {
-                    if (background == null && !notificationLiquidEnabled.getAsBoolean()) { remove(view); return; }
+                    if (background == null && notificationGlassBlurDp.getAsInt() == LiquidGlass.OFF) { remove(view); return; }
                     cachedNotificationActualHeight = ((Number)notificationActualHeight.invoke(view)).intValue();
                     NotificationBackdropGeometry.setBounds(bounds, view.getWidth(),
                             ((Number)notificationActualWidth.invoke(view)).intValue(),
@@ -888,7 +892,7 @@ final class TileBackdropHooks {
                 }
                 visible = !visibleBounds.isEmpty();
                 boolean colorOn = (notification || media ? notificationColorEnabled : tileColorEnabled).getAsBoolean();
-                boolean liquidOn = (notification || media ? notificationLiquidEnabled : tileLiquidEnabled).getAsBoolean();
+                int glassBlurDp = (notification || media ? notificationGlassBlurDp : tileGlassBlurDp).getAsInt();
                 float saturation = colorOn ? (float) Math.max(0.0, Math.min(1.0,
                         (notification || media ? notificationSaturation : saturationAmount).getAsDouble())) : 0f;
                 if (saturation != previousSaturation) {
@@ -903,14 +907,13 @@ final class TileBackdropHooks {
                     previousBrightnessBoost = brightnessBoost;
                     dataChanged = true;
                 }
-                float liquid = liquidOn ? 1f : 0f;
-                boolean movingGlass = liquidOn && motion;
-                if (liquid != previousLiquid || movingGlass != previousMovingGlass) {
+                boolean movingGlass = glassBlurDp != LiquidGlass.OFF && motion;
+                if (glassBlurDp != previousGlassBlurDp || movingGlass != previousMovingGlass) {
                     synchronized (tileData) {
-                        tileData.liquidGlass = liquid;
+                        tileData.glassBlurDp = glassBlurDp;
                         tileData.movingGlass = movingGlass;
                     }
-                    previousLiquid = liquid;
+                    previousGlassBlurDp = glassBlurDp;
                     previousMovingGlass = movingGlass;
                     if (movingGlass) ShadeMotionBudget.markDeferred();
                     dataChanged = true;

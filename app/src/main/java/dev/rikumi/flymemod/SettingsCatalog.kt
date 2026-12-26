@@ -4,6 +4,13 @@ package dev.rikumi.flymemod
 private val FONT_WEIGHTS = listOf(0, 100, 200, 300, 400, 500, 600, 700, 800, 900)
 private val FONT_WEIGHT_NAMES = listOf("跟随系统", "极细（100）", "纤细（200）", "细体（300）", "常规（400）", "中等（500）", "半粗（600）", "粗体（700）", "特粗（800）", "超粗（900）")
 
+private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int) = SwitchItem(
+    key, "实验性液态玻璃",
+    subtitle = "中央模糊半径可单独调节，保留边缘折射",
+    enabledSubtitle = "点击调节中央模糊半径，0 dp 仅保留边缘折射",
+    slider = SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP),
+)
+
 internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "desktop" to listOf(
         SettingsGroup("轮廓光", listOf(
@@ -55,7 +62,8 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "quick_settings" to listOf(
         SettingsGroup("轮廓光", listOf(
             SwitchItem(ModuleSettings.TILES_CONTOUR, "磁贴轮廓光"),
-            SwitchItem(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃", subtitle = "建议将背景模糊半径设置在 4 以下"),
+            liquidGlass(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
+                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP),
         )),
         SettingsGroup("控制中心背景", listOf(
             SwitchItem(ModuleSettings.DARKEN, "控制中心背景压暗"),
@@ -207,7 +215,8 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "notification" to listOf(
         SettingsGroup("轮廓光", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光"),
-            SwitchItem(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃", subtitle = "建议将背景模糊半径设置在 4 以下"),
+            liquidGlass(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
+                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP),
         )),
         SettingsGroup("通知中心主题", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_BLUR_ENABLED, "自定义背景模糊半径",
