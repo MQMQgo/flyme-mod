@@ -1107,13 +1107,13 @@ final class TileBackdropBatch {
                         }
                         float radiusDp = mod(floor(hitFlags / 16.0), 16.0);
                         if (depth > blurStart && radiusDp > 0.0) {
-                            softness = smoothstep(blurStart, 1.0, depth);
-                            // Keep the small-radius profile. Bring in only the extra
-                            // spread gradually, past the end of the refracted band.
+                            // Feather sample spread and weight together. Keep the
+                            // original 0..3 dp profile, extending the taper up to
+                            // 45% farther inwards at 10 dp. Respect the small-tile cap.
                             float target = min(radiusDp * dens, 0.30 * minHalf);
-                            float baseRadius = min(3.0 * dens, target);
-                            blurRadius = baseRadius * (0.5 + 0.5 * softness)
-                                       + (target - baseRadius) * smoothstep(blurStart, 1.45, depth);
+                            float span = 1.0 + max(0.0, target / dens - 3.0) * (0.45 / 7.0);
+                            softness = smoothstep(blurStart, span, depth);
+                            blurRadius = target * (0.5 + 0.5 * softness);
                         }
                     }
                     half4 bg = half4(0.0);
