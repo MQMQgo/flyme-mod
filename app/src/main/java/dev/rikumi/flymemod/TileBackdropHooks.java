@@ -449,13 +449,27 @@ final class TileBackdropHooks {
                 state.onViewDetachedFromWindow(host);
             }
         }
-        // A child's pre-draw listener may already have run this frame.
+    }
+
+    private void handOffPopup(View host, HeadsUpBackdrop popup, boolean rendering) {
+        if (popup == null || popup.rendering == rendering) return;
+        popup.rendering = rendering;
+        if (rendering) popup.status.layerReady();
+        host.invalidate();
+        // A child's pre-draw listener may already have run this frame. Only
+        // retire the list effect once its replacement can actually be drawn.
+        refreshPopupChildren(host);
+    }
+
+    private void refreshPopupChildren(View host) {
         if (!(host instanceof ViewGroup group)) return;
         for (int i = 0; i < group.getChildCount(); i++) {
-            WeakReference<State> ref = states.get(group.getChildAt(i));
-            if (ref == null) continue;
-            State state = ref.get();
+            View child = group.getChildAt(i);
+            WeakReference<State> ref = states.get(child);
+            State state = ref == null ? null : ref.get();
             if (state != null && state.notification && state.popup == null) state.update();
+            else if (child instanceof ViewGroup && !notificationOutline.isInstance(child))
+                refreshPopupChildren(child);
         }
     }
 
@@ -463,8 +477,12 @@ final class TileBackdropHooks {
         if (popupHosts.isEmpty()) return false;
         for (android.view.ViewParent parent = view.getParent(); parent instanceof View ancestor;
              parent = ancestor.getParent()) {
-            if (popupHosts.contains(ancestor)) return true;
-            if (notificationStack.isInstance(ancestor)) break;
+            if (popupHosts.contains(ancestor)) {
+                WeakReference<State> ref = states.get(ancestor);
+                State state = ref == null ? null : ref.get();
+                return state != null && state.popup != null && state.popup.rendering;
+            }
+            if (notificationOutline.isInstance(ancestor) || notificationStack.isInstance(ancestor)) break;
         }
         return false;
     }
@@ -594,6 +612,7 @@ final class TileBackdropHooks {
         State(View view, int networkRole, HeadsUpBackdrop popup) {
             owner = new WeakReference<>(view); this.networkRole = networkRole;
             this.popup = popup;
+            if (popup != null) tileData.popupStatus = popup.status;
             slider = view.getClass().getName().equals(SLIDER_OWNER);
             notification = popup != null || notificationBackground.isInstance(view);
             media = mediaClass.isInstance(view);
@@ -658,6 +677,7 @@ final class TileBackdropHooks {
             appliedAlpha = -1;
             previousDensity = -1;
             drawableRenderable = false;
+            handOffPopup(view, popup, false);
             for(float[] clip:appliedMediaClips)java.util.Arrays.fill(clip,Float.NaN);
         }
         boolean needsPrewarmAttach() {
@@ -1005,6 +1025,10 @@ final class TileBackdropHooks {
                 effect.invalidateSelf();
             }
             drawableRenderable=renderable;
+            if (popup != null) {
+                View host = owner.get();
+                if (host != null) handOffPopup(host, popup, renderable);
+            }
         }
         private void updateVisibleBounds(View view) throws ReflectiveOperationException {
             NotificationStackLayers.Layer stackLayer = null;
@@ -1078,8 +1102,8 @@ final class TileBackdropHooks {
                     }
                 }
 
-                if (mzQsContainer.isInstance(ancestor)) mapClip(0,0,ancestor.getWidth(),ancestor.getHeight(),hasTransform,offsetX,offsetY);
-                if (qsContainer.isInstance(ancestor)) {
+                if (popup == null && mzQsContainer.isInstance(ancestor)) mapClip(0,0,ancestor.getWidth(),ancestor.getHeight(),hasTransform,offsetX,offsetY);
+                if (popup == null && qsContainer.isInstance(ancestor)) {
                     Path path = (Path)fancyClipPath.get(ancestor);
                     if (!path.isEmpty()) {
                         path.computeBounds(clipHole,true);
@@ -1101,7 +1125,11 @@ final class TileBackdropHooks {
                 }
                 if (ancestor instanceof ViewGroup group) {
                     if (group.getClipChildren()) mapClip(0,0,ancestor.getWidth(),ancestor.getHeight(),hasTransform,offsetX,offsetY);
-                    if (group.getClipToPadding()) mapClip(ancestor.getPaddingLeft(),ancestor.getPaddingTop(),
+                    // ViewGroup only clips to padding when at least one inset exists.
+                    // A zero-height, unclipped shade wrapper must not erase a popup.
+                    if (group.getClipToPadding() && (popup == null || group.getPaddingLeft() != 0
+                            || group.getPaddingTop() != 0 || group.getPaddingRight() != 0 || group.getPaddingBottom() != 0))
+                        mapClip(ancestor.getPaddingLeft(),ancestor.getPaddingTop(),
                             ancestor.getWidth()-ancestor.getPaddingRight(),ancestor.getHeight()-ancestor.getPaddingBottom(),hasTransform,offsetX,offsetY);
                 }
                 if (ancestor.getClipBounds(clipRect)) mapClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom,hasTransform,offsetX,offsetY);

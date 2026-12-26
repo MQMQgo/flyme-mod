@@ -702,13 +702,19 @@ public final class XposedInit extends XposedModule {
                         () -> notificationCustomCornersEnabled, () -> notificationCornerPercent,
                         () -> notificationBlurRadiusEnabled, () -> notificationBlurRadius, () -> shadeBackdropShrunk, activeTileCornerHooks,
                         (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
-                deoptimize(loader.loadClass("com.android.systemui.statusbar.notification.row.ExpandableNotificationRow")
-                        .getDeclaredMethod("dispatchDraw",Canvas.class));
-                deoptimize(loader.loadClass("com.android.systemui.statusbar.notification.row.ExpandableOutlineView")
-                        .getDeclaredMethod("getClipPath",boolean.class));
                 activeNotificationAppearanceHooks.install(
                         (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters),
                         this::deoptimize);
+                // Optional deoptimizations must not gate the appearance hooks on ROMs
+                // where dispatchDraw or getClipPath moved to a base class.
+                try {
+                    deoptimize(loader.loadClass("com.android.systemui.statusbar.notification.row.ExpandableNotificationRow")
+                            .getDeclaredMethod("dispatchDraw",Canvas.class));
+                } catch (NoSuchMethodException ignored) {}
+                try {
+                    deoptimize(loader.loadClass("com.android.systemui.statusbar.notification.row.ExpandableOutlineView")
+                            .getDeclaredMethod("getClipPath",boolean.class));
+                } catch (NoSuchMethodException ignored) {}
             }
         } catch (ReflectiveOperationException | RuntimeException error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve notification appearance classes", error);
@@ -722,6 +728,8 @@ public final class XposedInit extends XposedModule {
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error));
             activeColorOsMaterialHooks.install(loader,
                     (name, method, hooker, parameters) -> install(loader, name, method, hooker, parameters));
+            if (activeNotificationAppearanceHooks != null)
+                activeNotificationAppearanceHooks.setMaterials(activeColorOsMaterialHooks);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             log(Log.ERROR, "FlymeMod", "Cannot resolve ColorOS control center materials", error);
         }
@@ -3090,6 +3098,7 @@ public final class XposedInit extends XposedModule {
     private SettingsSnapshot readSettingsSnapshot() {
         try (Cursor source = settingsContext.getContentResolver().query(ModuleSettings.URI, null, null, null, null)) {
             if (source == null || !source.moveToFirst()) return null;
+            if ("com.android.systemui".equals(hookPackageName)) HeadsUpStatus.reply(source);
             // Older providers may also expose removed, non-numeric settings.
             return new SettingsSnapshot(source.getColumnNames(),
                     i -> source.getType(i) == Cursor.FIELD_TYPE_INTEGER ? source.getInt(i) : null);
@@ -3254,6 +3263,7 @@ public final class XposedInit extends XposedModule {
         combinedNotificationWidthEnabled = snapshot.enabled(ModuleSettings.COMBINED_NOTIFICATION_WIDTH);
         headsUpWidthEnabled = snapshot.enabled(ModuleSettings.HEADS_UP_WIDTH);
         notificationFill = NotificationFill.from(snapshot);
+        if (!notificationFill.glass) HeadsUpStatus.clear();
         notificationReadLayerFixEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_READ_LAYER_FIX);
         notificationCustomCornersEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CUSTOM_CORNERS);
         if (notificationStack != null) notificationStack.configure(snapshot, notificationFill);

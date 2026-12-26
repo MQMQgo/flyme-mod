@@ -9,10 +9,12 @@ private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int, refracti
     subtitle = "中央模糊与折射可分别调节，边缘保持折射",
     enabledSubtitle = "点击展开或收起中央模糊与折射设置",
     collapsibleChildren = true,
-    children = listOf(
-        SliderItem("中央模糊半径", SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP)),
-        SliderItem("中央折射强度", SliderSpec(refractionKey, LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
-    ),
+    children = buildList {
+        add(SliderItem("中央模糊半径", SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP)))
+        add(SliderItem("中央折射强度", SliderSpec(refractionKey, LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")))
+        if (key == ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS)
+            add(CustomItem("heads_up_check") { HeadsUpCheckRow() })
+    },
 )
 
 internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(

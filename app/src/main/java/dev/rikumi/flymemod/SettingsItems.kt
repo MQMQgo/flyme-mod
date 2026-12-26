@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -188,6 +190,31 @@ private fun SliderSettingRow(item: SliderItem) {
         )
     }
     PreferenceSlider(item.title, item.slider, value)
+}
+
+@Composable
+internal fun HeadsUpCheckRow() {
+    val context = LocalContext.current
+    var checking by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("收到悬浮通知后点此查看绘制状态") }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clickable(enabled = !checking, role = Role.Button) {
+                checking = true
+                HeadsUpStatus.request(context) {
+                    message = it
+                    checking = false
+                }
+            }
+            .padding(horizontal = FLUIX_ROW_HPADDING, vertical = FLUIX_ROW_VPADDING),
+    ) {
+        BasicText("检查悬浮通知", style = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface))
+        BasicText(
+            if (checking) "正在读取…" else message,
+            style = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
 }
 
 @Composable

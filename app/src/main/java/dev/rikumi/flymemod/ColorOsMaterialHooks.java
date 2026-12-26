@@ -297,6 +297,29 @@ final class ColorOsMaterialHooks {
         for (DeleteBadgeDrawable badge : new ArrayList<>(deleteBadges.values())) badge.invalidateSelf();
     }
 
+    void drawHeadsUpContour(View row, Canvas canvas, HeadsUpBackdrop popup) {
+        if (!notificationEnabled.getAsBoolean() || !canvas.isHardwareAccelerated()) return;
+        int save = canvas.save();
+        try {
+            Contour contour = notificationContours.get(row);
+            if (contour == null) {
+                contour = new Contour(row, false, true);
+                row.addOnAttachStateChangeListener(contour);
+                notificationContours.put(row, contour);
+            }
+            canvas.clipRect(popup.clip);
+            canvas.translate(popup.bounds.left, popup.bounds.top);
+            contour.popupRadius = popup.radius;
+            contour.setBounds(0, 0, popup.bounds.width(), popup.bounds.height());
+            contour.setAlpha(Math.round(255 * popup.alpha));
+            contour.draw(canvas);
+        } catch (Exception | LinkageError error) {
+            if (notificationErrors.add(row)) log.accept("Cannot draw heads-up contour", error);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
     private void observeButton(ImageView view) {
         ButtonStyle style = notificationButtons.get(view);
         if (style == null) {
@@ -686,6 +709,7 @@ final class ColorOsMaterialHooks {
         final boolean circularButton;
         final boolean isNotificationBg;
         final boolean notificationScene;
+        float popupRadius = -1f;
         final boolean isBrightnessSlider;
         RuntimeShader round, notificationRound, nativeCurve;
         Bitmap reusableMaskBitmap;
@@ -751,7 +775,7 @@ final class ColorOsMaterialHooks {
             Host host=hosts.get(view);
             if(!circularButton&&host!=null&&!networkContourVisible(view,host))return;
 
-            if (!circularButton && !isNotificationBg && view.getTag(TILE_CONTOUR_TAG) != this) return;
+            if (!circularButton && !isNotificationBg && popupRadius < 0 && view.getTag(TILE_CONTOUR_TAG) != this) return;
             ShadeMotionBudget.beginFrameIfNeeded();
             boolean animating = ShadeMotionBudget.isAnimating();
             int mediaSave = mediaGeometry == null ? -1 : canvas.save();
@@ -762,14 +786,16 @@ final class ColorOsMaterialHooks {
                     canvas.translate(mediaGeometry.visible.left, mediaGeometry.visible.top);
                     bounds = mediaGeometry.local;
                 }
-                Drawable surface = surface(view, view.getBackground());
-                float radius = circularButton ? Math.min(bounds.width(),bounds.height()) / 2f
+                Drawable surface = popupRadius >= 0 ? null : surface(view, view.getBackground());
+                float radius = popupRadius >= 0 ? popupRadius : circularButton ? Math.min(bounds.width(),bounds.height()) / 2f
                         : Math.min(radius(view, surface), Math.min(bounds.width(), bounds.height()) / 2f);
                 RuntimeShader shader;
                 boolean slider = isBrightnessSlider;
                 boolean naturalCard = surface != null && smoothDrawableClass.isInstance(surface);
                 boolean notification = isNotificationBg;
-                if (notification) {
+                if (popupRadius >= 0) {
+                    shader = roundShader(view);
+                } else if (notification) {
                     Drawable notificationBackground = (Drawable) field(view, "mBackground");
                     float[] radii = (float[]) field(view, "mCornerRadii");
 
@@ -848,7 +874,7 @@ final class ColorOsMaterialHooks {
                     paint.setAlpha(alpha); canvas.drawRect(bounds, paint);
                 }
             } catch (Exception | LinkageError error) {
-                if (isNotificationBg) {
+                if (isNotificationBg || popupRadius >= 0) {
                     if (notificationErrors.add(view)) log.accept("Cannot render ColorOS notification contour", error);
                 } else fail(view, error);
             } finally {

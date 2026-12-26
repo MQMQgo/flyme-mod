@@ -196,6 +196,7 @@ public final class SettingsProvider extends ContentProvider {
         for (StatusIcon icon : StatusIcon.values()) row.put(icon.key, prefs.getBoolean(icon.key, false) ? 1 : 0);
         MatrixCursor cursor = new MatrixCursor(row.keySet().toArray(new String[0]), 1);
         cursor.addRow(row.values());
+        if (HeadsUpStatus.requested()) HeadsUpStatus.attach(cursor, getCallingPackage());
         return cursor;
     }
 

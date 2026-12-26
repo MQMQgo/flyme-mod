@@ -48,7 +48,10 @@ final class NotificationAppearanceHooks {
     private int lastWallpaperNativeRadius = -1;
     private boolean applyingWallpaperBlur;
     private final Field stackExpanded;
-    private final Method pinned, animatingAway, headsUp;
+    private final HeadsUpSignals signals;
+    private final Field dedicatedBackground;
+    private State drawingPopup;
+    private ColorOsMaterialHooks materials;
     private final Field barState;
     private final Method actualHeight, clipTop, clipBottom;
     private final Field normalBackground, drawableAlpha;
@@ -81,15 +84,17 @@ final class NotificationAppearanceHooks {
         landscapeClass=loader.loadClass("com.flyme.notification.view.LandscapeHeadsUpNotificationView");
         stackClass=loader.loadClass("com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout");
         stackExpanded=stackClass.getField("mIsExpanded");
-        pinned=rowClass.getMethod("isPinned"); animatingAway=rowClass.getMethod("isHeadsUpAnimatingAway");
-        headsUp=optionalGetter(rowClass, "isHeadsUp");
+        signals = new HeadsUpSignals(rowClass);
         barState=optionalField(stackClass, "mStatusBarState");
         backgroundClass=loader.loadClass("com.android.systemui.statusbar.notification.row.NotificationBackgroundView");
         mediaClass=loader.loadClass("com.flyme.systemui.media.controls.ui.view.MediaCarouseTransitionLayout");
         clipRadius=rowClass.getField("mClipCornerRadius"); roundable=rowClass.getField("mRoundableState");
         maxRadius=loader.loadClass("com.android.systemui.statusbar.notification.RoundableState").getField("maxRadius");
         mediaRadius=mediaClass.getField("mClipCornerRadius");
-        pushBackground=rowClass.getField("mPushNotificationBg"); flymeBackground=rowClass.getField("mBackgroundFlyme");
+        pushBackground = optionalField(rowClass, "mPushNotificationBg");
+        Field dedicated = optionalField(rowClass, "mBackgroundFlymeHeadsup");
+        dedicatedBackground = dedicated != null ? dedicated : optionalField(rowClass, "mBackgroundFlymeHeadsUp");
+        flymeBackground=rowClass.getField("mBackgroundFlyme");
         nativeBackground=backgroundClass.getField("mBackground");
         actualHeight=optionalGetter(rowClass, "getActualHeight");
         clipTop=optionalGetter(rowClass, "getClipTopAmount");
@@ -120,8 +125,7 @@ final class NotificationAppearanceHooks {
         catch (NoSuchMethodException unavailable) { return null; }
     }
     private static Field optionalField(Class<?> type, String name) {
-        try { return type.getField(name); }
-        catch (NoSuchFieldException unavailable) { return null; }
+        return NotificationStackState.field(type, name);
     }
     private boolean enabled(View view) { return fill.get().enabled(night(view)); }
     private int color(View view, boolean blur) {
@@ -131,25 +135,51 @@ final class NotificationAppearanceHooks {
         float side=tileCorners.cellSide(view);
         return side*Math.max(ModuleSettings.TILE_CORNER_PERCENT_MIN,Math.min(ModuleSettings.TILE_CORNER_PERCENT_MAX,percent.getAsInt()))/100f;
     }
-    private boolean target(View view) {
-        return backgroundClass.isInstance(view) || mediaClass.isInstance(view) || landscapeClass.isInstance(view);
+    private static Object value(Field field, View row) throws IllegalAccessException {
+        return field == null ? null : field.get(row);
+    }
+    private static View surface(View row, Field field) throws IllegalAccessException {
+        return value(field, row) instanceof View child && HeadsUpBackdrop.visible(row, child) ? child : null;
+    }
+    private boolean hasPopupSurface(View row) throws IllegalAccessException {
+        if (surface(row, dedicatedBackground) != null) return true;
+        Object push = value(pushBackground, row);
+        if (push instanceof View child) return HeadsUpBackdrop.visible(row, child);
+        return push instanceof Drawable drawable && row.getBackground() == drawable && drawable.isVisible();
+    }
+    private View parentRow(View view) {
+        for (View current = view; current != null; current = current.getParent() instanceof View p ? p : null) {
+            if (rowClass.isInstance(current)) return current;
+            if (stackClass.isInstance(current)) break;
+        }
+        return null;
+    }
+    private boolean target(View view) throws ReflectiveOperationException {
+        if (backgroundClass.isInstance(view) || mediaClass.isInstance(view) || landscapeClass.isInstance(view)) return true;
+        if (view == null || !fill.get().glass) return false;
+        // Some Flyme builds install the cross-window blur directly on the
+        // heads-up row or a plain push view. Never tint content or action views.
+        View row = parentRow(view);
+        return row != null && (view == row || value(pushBackground, row) == view
+                || value(dedicatedBackground, row) == view) && floating(row);
     }
     private boolean floating(View view) throws ReflectiveOperationException {
-        if(landscapeClass.isInstance(view))return true;
-        for(View current=view;current!=null;current=current.getParent() instanceof View parent?parent:null) {
-            if(!rowClass.isInstance(current))continue;
-            boolean pinnedOrLeaving = (Boolean)pinned.invoke(current) || (Boolean)animatingAway.invoke(current);
-            // A heads-up can be visible one frame before the pin takes effect.
-            // Never treat a pulsing lock-screen row as a desktop popup.
-            if (!pinnedOrLeaving && (headsUp == null || barState == null || !fill.get().glass
-                    || !Boolean.TRUE.equals(headsUp.invoke(current)))) return false;
-            for(View ancestor=current.getParent() instanceof View parent?parent:null;ancestor!=null;
-                    ancestor=ancestor.getParent() instanceof View parent?parent:null)
-                if(stackClass.isInstance(ancestor))return !stackExpanded.getBoolean(ancestor)
-                        && (pinnedOrLeaving || barState.getInt(ancestor) == 0);
-            return pinnedOrLeaving;
+        if (landscapeClass.isInstance(view)) return true;
+        View row = parentRow(view);
+        if (row == null) return false;
+        boolean glass = fill.get().glass;
+        for (View parent = row.getParent() instanceof View p ? p : null; parent != null;
+                parent = parent.getParent() instanceof View p ? p : null) {
+            if (glass && rowClass.isInstance(parent)) return false;
+            if (!stackClass.isInstance(parent)) continue;
+            boolean expanded = stackExpanded.getBoolean(parent);
+            if (!glass) return !expanded && signals.pinnedOrLeaving(row);
+            int bar = barState == null ? -1 : barState.getInt(parent);
+            boolean separate = !expanded && bar == 0 && hasPopupSurface(row);
+            return signals.floating(row, expanded, bar, separate);
         }
-        return false;
+        if (!glass || !row.isAttachedToWindow()) return signals.pinnedOrLeaving(row);
+        return signals.standalone(row, hasPopupSurface(row));
     }
     private boolean shouldSuppressCardBlur(View view) throws ReflectiveOperationException {
         return shadeBackdropShrunk.getAsBoolean() && !floating(view);
@@ -167,7 +197,69 @@ final class NotificationAppearanceHooks {
         if (!current.glass && night && floating(view)) return blur ? DARK_BLUR_COLOR : DARK_SOLID_COLOR;
         return current.color(night, blur);
     }
+    void setMaterials(ColorOsMaterialHooks materials) { this.materials = materials; }
+
+    private void drawPopup(View row, Canvas canvas, HeadsUpBackdrop popup) {
+        popup.drawFill(canvas);
+        if (materials != null) materials.drawHeadsUpContour(row, canvas, popup);
+    }
+
+    private void installPopupDrawing(HookInstaller installer) {
+        // Flyme can pin an already inflated row without calling any of the
+        // background setters. Only hook SystemUI overrides, never ViewGroup.
+        Method dispatch = NotificationStackState.method(rowClass, "dispatchDraw", Canvas.class);
+        if (dispatch == null || !dispatch.getDeclaringClass().getName().startsWith("com.android.systemui.")) return;
+        Method draw = NotificationStackState.method(rowClass, "drawChild", Canvas.class, View.class, long.class);
+        boolean hasChildHook = draw != null && draw.getDeclaringClass().getName().startsWith("com.android.systemui.");
+        installer.hook(dispatch.getDeclaringClass().getName(), "dispatchDraw", chain -> {
+            if (!fill.get().glass || !rowClass.isInstance(chain.getThisObject())) return chain.proceed();
+            View row = (View) chain.getThisObject();
+            State state = observe(row);
+            if (state.failed) return chain.proceed();
+            if (state.popup == null && !state.popupFailed) {
+                try {
+                    if (floating(row)) state.updatePopup(row, true);
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    state.popupFailed = true;
+                    log.accept("Cannot detect heads-up presentation", error);
+                }
+            }
+            HeadsUpBackdrop popup = state.popup;
+            if (popup == null || !popup.rendering || popup.bounds.isEmpty()) return chain.proceed();
+            // A standalone push drawable can be drawn inside dispatchDraw,
+            // after View.drawBackground. Cover it just before the first child.
+            popup.awaitingChild = popup.inlineBackground && hasChildHook && !popup.missingChildHook;
+            if (!popup.awaitingChild) drawPopup(row, (Canvas) chain.getArg(0), popup);
+            State previous = drawingPopup;
+            drawingPopup = state;
+            try { return chain.proceed(); }
+            finally {
+                drawingPopup = previous;
+                if (popup.awaitingChild) {
+                    // If the ROM inlined drawChild, retry on the next frame.
+                    // Never cover foreground content which has already drawn.
+                    popup.missingChildHook = true;
+                    row.postInvalidateOnAnimation();
+                }
+            }
+        }, Canvas.class);
+
+        if (!hasChildHook) return;
+        installer.hook(draw.getDeclaringClass().getName(), draw.getName(), chain -> {
+            State state = drawingPopup;
+            if (state != null && state.owner.get() == chain.getThisObject() && state.popup != null) {
+                if (state.popup.awaitingChild) {
+                    state.popup.awaitingChild = false;
+                    drawPopup((View) chain.getThisObject(), (Canvas) chain.getArg(0), state.popup);
+                }
+                View child = (View) chain.getArg(1);
+                if (backgroundClass.isInstance(child) || state.popup.isBackgroundOnly(child)) return false;
+            }
+            return chain.proceed();
+        }, draw.getParameterTypes());
+    }
     void install(HookInstaller installer, Consumer<Method> deoptimize) {
+        installPopupDrawing(installer);
         installer.hook("com.android.systemui.statusbar.notification.row.ExpandableOutlineView", "getRoundedRectPath", chain -> {
             View view=(View)chain.getThisObject();
             if (!rowClass.isInstance(view)) return chain.proceed();
@@ -186,6 +278,9 @@ final class NotificationAppearanceHooks {
             return result;
         },Drawable.class);
         installer.hook(backgroundClass.getName(), "onDraw", chain -> {
+            // Also cover a nested background and ROMs with no row-specific drawChild.
+            if (drawingPopup != null && parentRow((View)chain.getThisObject()) == drawingPopup.owner.get())
+                return null;
             if (!corners.getAsBoolean() && backgroundCorners.isEmpty()) return chain.proceed();
             View view=(View)chain.getThisObject();
             settings.accept(view.getContext());
@@ -216,7 +311,9 @@ final class NotificationAppearanceHooks {
         // Reused notification views can become heads-up without replacing their background.
         for (Method method : rowClass.getDeclaredMethods()) {
             String name = method.getName();
-            if (!name.equals("setHeadsUp") && !name.equals("setPinnedStatus")) continue;
+            if (!name.equals("setHeadsUp") && !name.equals("setPinnedStatus")
+                    && !name.equals("setHeadsUpAnimatingAway") && !name.equals("setPinned")
+                    && !name.equals("onAttachedToWindow")) continue;
             installer.hook(rowClass.getName(), name, chain -> {
                 Object result = chain.proceed();
                 observe((View)chain.getThisObject());
@@ -453,7 +550,7 @@ final class NotificationAppearanceHooks {
     private final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         final WeakReference<View> owner;
         final boolean media, landscape;
-        boolean saved, running, failed;
+        boolean saved, running, failed, applied;
         float originalRadius, originalMax;
         int lastColor=Integer.MIN_VALUE;
         float lastRadius=-1;
@@ -487,7 +584,11 @@ final class NotificationAppearanceHooks {
         }
         @Override public boolean onPreDraw() {
             View view = owner.get();
-            if (view == null || !view.isShown()) return true;
+            if (view == null) return true;
+            if (!view.isShown()) {
+                clearPopup(view);
+                return true;
+            }
             update();
             return true;
         }
@@ -524,12 +625,6 @@ final class NotificationAppearanceHooks {
             popup = null;
             popupBackdrop.accept(view, null);
         }
-        private View surface(View view, Field field) throws IllegalAccessException {
-            if (field != null && field.get(view) instanceof View child && child.getParent() == view
-                    && child.getVisibility() == View.VISIBLE && child.getWidth() > 0 && child.getHeight() > 0)
-                return child;
-            return null;
-        }
         private void updatePopup(View view, boolean floating) {
             if (!floating || !fill.get().glass || popupFailed || !view.isAttachedToWindow()) {
                 clearPopup(view);
@@ -540,23 +635,64 @@ final class NotificationAppearanceHooks {
                 float corner = corners.getAsBoolean() ? radius(view) : 0;
                 View child = null;
                 Rect nativeBounds = null;
+                Drawable push = null;
+                boolean independent = false;
+                int route = landscape ? HeadsUpStatus.LANDSCAPE : HeadsUpStatus.ROW;
                 if (!landscape) {
                     if (actualHeight != null) height = (Integer)actualHeight.invoke(view);
                     if (clipTop != null) top = (Integer)clipTop.invoke(view);
                     if (clipBottom != null) bottom = (Integer)clipBottom.invoke(view);
                     if (corner <= 0) corner = clipRadius.getInt(view);
-                    child = surface(view, flymeBackground);
-                    if (child == null) child = surface(view, normalBackground);
-                    if (child == null) child = surface(view, pushBackground);
+                    // The list background often remains VISIBLE (even at zero
+                    // drawable alpha) while a completely different surface is used.
+                    child = surface(view, dedicatedBackground);
+                    if (child != null) route = HeadsUpStatus.DEDICATED;
+                    Object target = value(pushBackground, view);
+                    if (child == null && target instanceof View candidate && HeadsUpBackdrop.visible(view, candidate)) {
+                        child = candidate;
+                        route = HeadsUpStatus.PUSH_VIEW;
+                    }
+                    if (child == null && target instanceof Drawable drawable) {
+                        push = drawable;
+                        route = HeadsUpStatus.PUSH_DRAWABLE;
+                    }
+                    independent = child != null || push != null && !push.getBounds().isEmpty();
+                    if (!independent) {
+                        child = surface(view, flymeBackground);
+                        if (child == null || backgroundClass.isInstance(child) && drawableAlpha != null
+                                && drawableAlpha.getInt(child) == 0) {
+                            View normal = surface(view, normalBackground);
+                            if (normal != null) child = normal;
+                        }
+                        if (child != null && push == null) route = HeadsUpStatus.CARD;
+                    }
                     if (backgroundClass.isInstance(child)) {
                         nativeBounds = (Rect)backgroundBounds.invoke(child);
                         if (corner <= 0) corner = backgroundRadius.getInt(child);
                         if (drawableAlpha != null) alpha = drawableAlpha.getInt(child);
                     }
+                    // On newer Flyme builds the template can already show the
+                    // banner while only the list's hidden background is exposed.
+                    // Use its measured height, never the row's full expanded height.
+                    if (!independent && (alpha == 0 || height <= 0 || top + bottom >= height)
+                            && signals.showingHeadsUp(view) instanceof View layout
+                            && HeadsUpBackdrop.visible(view, layout)) {
+                        int shownHeight = signals.contentHeight(layout);
+                        if (shownHeight > 0) {
+                            route = HeadsUpStatus.ROW;
+                            height = shownHeight;
+                            child = null;
+                            alpha = 255;
+                            if (top + bottom >= height) top = bottom = 0;
+                        }
+                    }
                 }
                 boolean attach = popup == null;
                 if (attach) popup = new HeadsUpBackdrop();
-                popup.measure(view, height, top, bottom, corner, child, nativeBounds, alpha);
+                popup.inlineBackground = push != null;
+                popup.measure(view, height, top, bottom, corner, child, nativeBounds, alpha, push, independent);
+                popup.status.measure(route, !popup.bounds.isEmpty());
+                popup.updateFill(view, color(view, true));
                 if (attach) popupBackdrop.accept(view, popup);
             } catch (ReflectiveOperationException | RuntimeException error) {
                 popupFailed = true;
@@ -565,7 +701,6 @@ final class NotificationAppearanceHooks {
             }
         }
         void restoreLandscapeTint() {
-
             if (tintedLandscape != null) {
                 tintedLandscape.setColorFilter(originalLandscapeFilter);
                 tintedLandscape = null;
@@ -579,6 +714,7 @@ final class NotificationAppearanceHooks {
                 else if(flymeBackground.get(view)!=null)applyRoundness.invoke(view);
             }
             boolean isFloating=floating(view);
+            updatePopup(view, isFloating);
             if(enabled(view)) {
                 if(media || landscape) {
                     Drawable drawable=view.getBackground();
@@ -591,9 +727,10 @@ final class NotificationAppearanceHooks {
                             tintedLandscape.setColorFilter(new PorterDuffColorFilter(tint,PorterDuff.Mode.SRC_IN));
                         } else drawable.mutate().setTint(tint);
                     }
-                } else if(isFloating || pushBackground.get(view)==null) {
-                    Object background=flymeBackground.get(view);
-                    if(background!=null && nativeBackground.get(background) instanceof Drawable drawable
+                } else if(isFloating || value(pushBackground,view)==null) {
+                    Object background = popup != null && backgroundClass.isInstance(popup.surface)
+                            ? popup.surface : flymeBackground.get(view);
+                    if(backgroundClass.isInstance(background) && nativeBackground.get(background) instanceof Drawable drawable
                             && !drawable.getClass().getName().endsWith("BackgroundBlurDrawable")
                             && !drawable.getClass().getName().endsWith("WallpaperBlurDrawable"))
                         tintNoBlur.invoke(background,backgroundColor(view,color(view,false),false));
@@ -605,7 +742,7 @@ final class NotificationAppearanceHooks {
             lastBlurEnabled=blurEnabled.getAsBoolean();
             lastBlurRadius=lastBlurEnabled?blurRadius.getAsInt():-1;
             lastSuppressCardBlur=shadeBackdropShrunk.getAsBoolean() && !isFloating;
-            updatePopup(view, isFloating);
+            applied = true;
         }
         void update() {
             View view=owner.get(); if(view==null || running || failed || !view.isAttachedToWindow())return;
@@ -615,24 +752,36 @@ final class NotificationAppearanceHooks {
             boolean currentFloating;
             try { currentFloating=floating(view); }
             catch(ReflectiveOperationException error) {
-                failed=true; log.accept("Cannot resolve floating notification state",error); return;
+                failed=true; clearPopup(view); log.accept("Cannot resolve floating notification state",error); return;
             }
             boolean currentSuppressCardBlur=shadeBackdropShrunk.getAsBoolean() && !currentFloating;
-            boolean changed=night(view)!=lastNight || currentFloating!=lastFloating || currentCorners!=lastCorners || currentLight!=lastLight
+            boolean layout = currentCorners != lastCorners || (currentCorners && radius(view) != lastRadius);
+            boolean changed=layout || night(view)!=lastNight || currentFloating!=lastFloating || currentLight!=lastLight
                     || currentBlurEnabled!=lastBlurEnabled || currentBlurRadius!=lastBlurRadius
                     || currentSuppressCardBlur!=lastSuppressCardBlur
-                    || (currentLight && color(view,true)!=lastColor) || (currentCorners && radius(view)!=lastRadius);
-            if (currentFloating || popup != null) updatePopup(view, currentFloating);
-            if(!changed)return;
+                    || (currentLight && color(view,true)!=lastColor);
+            if (!changed) {
+                if (currentFloating || popup != null) updatePopup(view, currentFloating);
+                return;
+            }
             running=true;
+            applied=false;
             try {
                 if(media)mediaBackground.invoke(view);
                 else if(landscape)landscapeBackground.invoke(view);
                 else rowBackground.invoke(view);
-                view.requestLayout();
+                // An OEM override or inlined setter can bypass our after-hook.
+                // Record the new state here as well so this never loops on pre-draw.
+                if (!applied) {
+                    if (landscape) restoreLandscapeTint();
+                    prepare();
+                    finish();
+                }
+                if (layout) view.requestLayout();
+                else view.invalidate();
             }
             catch(ReflectiveOperationException | RuntimeException error) {
-                failed=true; log.accept("Cannot update notification appearance",error);
+                failed=true; clearPopup(view); log.accept("Cannot update notification appearance",error);
             } finally { running=false; }
         }
     }

@@ -707,6 +707,7 @@ final class TileBackdropBatch {
                 }
 
                 int flags = tile.glassFlags;
+                if (tile.popupStatus != null && flags != LiquidGlass.OFF) tile.popupStatus.inBatch();
                 if (isSmooth) flags |= FLAG_SMOOTH;
                 movingGlass |= tile.movingGlass;
                 if (!hasDensity && tile.density > 0f) { density = tile.density; hasDensity = true; }
@@ -843,6 +844,7 @@ final class TileBackdropBatch {
     }
 
     static final class Tile {
+        HeadsUpStatus popupStatus;
         volatile NotificationStackLayers.Layer stackLayer;
         private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
