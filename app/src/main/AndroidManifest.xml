@@ -11,6 +11,10 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="dev.rikumi.flymemod.permission.CONTROL_NETWORK_TILES" />
 
+    <permission android:name="dev.rikumi.flymemod.permission.CHECK_HEADS_UP"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="dev.rikumi.flymemod.permission.CHECK_HEADS_UP" />
+
     <queries>
         <package android:name="com.google.android.apps.chromecast.app" />
         <package android:name="com.xiaomi.smarthome" />

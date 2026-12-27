@@ -196,16 +196,19 @@ private fun SliderSettingRow(item: SliderItem) {
 internal fun HeadsUpCheckRow() {
     val context = LocalContext.current
     var checking by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("收到悬浮通知后点此查看绘制状态") }
+    var message by remember { mutableStateOf("点此检查连接，收到悬浮通知后可查看绘制状态") }
+    if (checking) {
+        DisposableEffect(context) {
+            val cancel = HeadsUpCheck.request(context) {
+                message = it
+                checking = false
+            }
+            onDispose { cancel.run() }
+        }
+    }
     Column(
         modifier = Modifier.fillMaxWidth()
-            .clickable(enabled = !checking, role = Role.Button) {
-                checking = true
-                HeadsUpStatus.request(context) {
-                    message = it
-                    checking = false
-                }
-            }
+            .clickable(enabled = !checking, role = Role.Button) { checking = true }
             .padding(horizontal = FLUIX_ROW_HPADDING, vertical = FLUIX_ROW_VPADDING),
     ) {
         BasicText("检查悬浮通知", style = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface))

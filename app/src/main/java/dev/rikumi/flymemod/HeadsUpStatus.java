@@ -1,15 +1,5 @@
 package dev.rikumi.flymemod;
 
-import android.content.Context;
-import android.database.Cursor;
-import android.database.MatrixCursor;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.ResultReceiver;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
-
 /** Last popup rendering stages only. Never retain rows, notification data or application identities. */
 final class HeadsUpStatus {
     static final int ROW = 1, CARD = 2, DEDICATED = 3, PUSH_VIEW = 4, PUSH_DRAWABLE = 5, LANDSCAPE = 6;
@@ -35,7 +25,22 @@ final class HeadsUpStatus {
                 | (s.filled ? FILL : 0) | (s.batched ? BATCH : 0);
     }
 
+    // Zero is a valid reply, even before the first popup. Negative values describe
+    // the SystemUI instance that answered, not a failure to reach that instance.
+    private static final int LOADING = -2, DISABLED = -3, UNAVAILABLE = -4;
+
+    static int report(boolean loaded, boolean glass, boolean hooks) {
+        if (!loaded) return LOADING;
+        if (!glass) return DISABLED;
+        if (!hooks) return UNAVAILABLE;
+        return snapshot();
+    }
+
     static String describe(int code) {
+        if (code == LOADING) return "已连接系统界面，正在加载设置，请稍后再试";
+        if (code == DISABLED) return "已连接系统界面，通知液态玻璃开关尚未同步";
+        if (code == UNAVAILABLE) return "已连接系统界面，悬浮通知绘制接口未就绪";
+        if (code == 0) return "已连接系统界面，尚未识别到悬浮通知。请在桌面收到一条后再试";
         String route = switch (code & 15) {
             case ROW -> "通知行";
             case CARD -> "卡片背景";
@@ -45,53 +50,11 @@ final class HeadsUpStatus {
             case LANDSCAPE -> "横屏悬浮窗";
             default -> null;
         };
-        if (route == null) return "尚未识别到悬浮通知，请在桌面收到一条后再试";
+        if (route == null) return "无法识别绘制状态，点此重试";
         if ((code & MEASURED) == 0) return route + " · 未取得可见区域";
         if ((code & LAYER) == 0) return route + " · 玻璃图层未就绪";
         if ((code & BATCH) == 0) return route + " · 未收到玻璃合成区域";
         if ((code & FILL) == 0 && (code & 15) != LANDSCAPE) return route + " · 底色未绘制";
         return route + " · 已提交玻璃合成区域";
-    }
-
-    // A one-shot reply travels with the existing, UID-checked settings query.
-    // No broadcasts, writes to preferences or provider calls from draw hooks.
-    private static final String EXTRA = "dev.rikumi.flymemod.headsUpCheck";
-    private static final AtomicReference<ResultReceiver> pending = new AtomicReference<>();
-
-    static void request(Context context, Consumer<String> result) {
-        Handler main = new Handler(Looper.getMainLooper());
-        ResultReceiver receiver = new ResultReceiver(main) {
-            @Override protected void onReceiveResult(int code, Bundle ignored) {
-                if (pending.compareAndSet(this, null)) result.accept(describe(code));
-            }
-        };
-        pending.set(receiver);
-        main.postDelayed(() -> {
-            if (pending.compareAndSet(receiver, null))
-                result.accept("系统界面未响应，请确认已重启手机并启用模块");
-        }, 4000);
-        try { context.getContentResolver().notifyChange(ModuleSettings.URI, null); }
-        catch (RuntimeException unavailable) {
-            if (pending.compareAndSet(receiver, null)) result.accept("无法联系系统界面，请稍后重试");
-        }
-    }
-
-    static boolean requested() { return pending.get() != null; }
-
-    static void attach(MatrixCursor cursor, String callingPackage) {
-        ResultReceiver receiver = pending.get();
-        if (receiver == null || !"com.android.systemui".equals(callingPackage)) return;
-        Bundle extras = new Bundle();
-        extras.putParcelable(EXTRA, receiver);
-        cursor.setExtras(extras);
-    }
-
-    static void reply(Cursor cursor) {
-        try {
-            ResultReceiver receiver = cursor.getExtras().getParcelable(EXTRA);
-            if (receiver != null) receiver.send(snapshot(), null);
-        } catch (RuntimeException ignored) {
-            // A closed settings page must never interrupt a settings update.
-        }
     }
 }

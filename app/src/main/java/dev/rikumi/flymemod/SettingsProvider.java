@@ -7,11 +7,12 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Process;
 
 public final class SettingsProvider extends ContentProvider {
     private static final String[] QUERY_PACKAGES = {
-            "com.android.systemui", "com.meizu.flyme.launcher"
+            HeadsUpCheck.SYSTEM_UI, "com.meizu.flyme.launcher"
     };
     private static final String[] SWITCH_KEYS = {
             ModuleSettings.SCALE,
@@ -90,33 +91,41 @@ public final class SettingsProvider extends ContentProvider {
             ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
             ModuleSettings.NOTIFICATION_BLUR_ENABLED,
     };
-    private final java.util.concurrent.ConcurrentHashMap<Integer, Boolean> allowedQueryUids =
+    private final java.util.concurrent.ConcurrentHashMap<Integer, String> allowedQueryUids =
             new java.util.concurrent.ConcurrentHashMap<>();
     @Override public boolean onCreate() { return true; }
 
-    private boolean isQueryAllowed(int uid) {
-        if (uid == Process.myUid()) return true;
-        Boolean cached = allowedQueryUids.get(uid);
+    // Use the Binder identity, including when the caller uses a system attribution context.
+    private String allowedCaller(int uid) {
+        if (uid == Process.myUid()) return getContext().getPackageName();
+        String cached = allowedQueryUids.get(uid);
         if (cached != null) return cached;
-        boolean allowed = false;
         android.content.pm.PackageManager pm = getContext().getPackageManager();
         for (String pkg : QUERY_PACKAGES) {
             try {
                 if (uid == pm.getPackageUid(pkg, 0)) {
-                    allowed = true;
-                    break;
+                    allowedQueryUids.put(uid, pkg);
+                    return pkg;
                 }
             } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
                 // An absent launcher must not prevent SystemUI reading settings.
             }
         }
-        if (allowed) allowedQueryUids.put(uid, Boolean.TRUE);
-        return allowed;
+        return null;
+    }
+
+    @Override public Bundle call(String method, String arg, Bundle extras) {
+        if (!HeadsUpCheck.ACTION.equals(method)) return super.call(method, arg, extras);
+        if (!HeadsUpCheck.SYSTEM_UI.equals(allowedCaller(Binder.getCallingUid())))
+            throw new SecurityException("Only SystemUI may report heads-up status");
+        HeadsUpCheck.receive(arg, extras);
+        return Bundle.EMPTY;
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection,
                                   String[] selectionArgs, String sortOrder) {
-        if (!isQueryAllowed(Binder.getCallingUid())) {
+        String caller = allowedCaller(Binder.getCallingUid());
+        if (caller == null) {
             throw new SecurityException("Only supported system apps may read module settings");
         }
         if (!ModuleSettings.URI.equals(uri)) throw new IllegalArgumentException("Unknown URI");
@@ -194,9 +203,12 @@ public final class SettingsProvider extends ContentProvider {
                 ModuleSettings.COMBINED_EXPAND_SINK_DEFAULT)));
         row.put(ModuleSettings.NOTIFICATION_BLUR_RADIUS, prefs.getInt(ModuleSettings.NOTIFICATION_BLUR_RADIUS, ModuleSettings.NOTIFICATION_BLUR_DEFAULT));
         for (StatusIcon icon : StatusIcon.values()) row.put(icon.key, prefs.getBoolean(icon.key, false) ? 1 : 0);
+        if (HeadsUpCheck.SYSTEM_UI.equals(caller)) {
+            Integer id = HeadsUpCheck.fallbackId();
+            if (id != null) row.put(HeadsUpCheck.COLUMN, id);
+        }
         MatrixCursor cursor = new MatrixCursor(row.keySet().toArray(new String[0]), 1);
         cursor.addRow(row.values());
-        if (HeadsUpStatus.requested()) HeadsUpStatus.attach(cursor, getCallingPackage());
         return cursor;
     }
 

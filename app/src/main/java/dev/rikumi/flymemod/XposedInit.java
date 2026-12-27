@@ -268,6 +268,12 @@ public final class XposedInit extends XposedModule {
         hookClassLoader = param.getClassLoader();
         installEnabledHooks();
         watchHookSettings();
+        if (HeadsUpCheck.SYSTEM_UI.equals(packageName)) {
+            String process = android.os.Build.VERSION.SDK_INT >= 28
+                    ? android.app.Application.getProcessName() : null;
+            systemUiMain = process == null || packageName.equals(process)
+                    || process.equals(param.getApplicationInfo().processName);
+        }
         installPackageHooks(packageName, param.getClassLoader());
         if ("com.meizu.assistant".equals(packageName)) {
             try {
@@ -448,8 +454,15 @@ public final class XposedInit extends XposedModule {
             }
             return;
         }
-        if (!"com.android.systemui".equals(packageName)) return;
+        if (!HeadsUpCheck.SYSTEM_UI.equals(packageName)) return;
         initializeSettings(this::refreshSystemUiSettings, "FlymeMod-systemui-settings");
+        if (systemUiMain) {
+            install(loader, "com.android.systemui.SystemUIApplication", "onCreate", chain -> {
+                Object result = chain.proceed();
+                registerHeadsUpCheck((Context) chain.getThisObject());
+                return result;
+            });
+        }
         initSystemUiCaches(loader);
         try {
             new MediaStartupHooks(this).install(loader);
@@ -3063,6 +3076,22 @@ public final class XposedInit extends XposedModule {
 
     private volatile Context settingsContext;
     private AsyncSettingsSnapshot<SettingsSnapshot> settingsReader;
+    private boolean systemUiMain, headsUpCheckRegistered;
+
+    private int headsUpReport() {
+        return HeadsUpStatus.report(settingsLoaded, notificationFill.glass,
+                activeNotificationAppearanceHooks != null && activeTileBackdropHooks != null);
+    }
+
+    private synchronized void registerHeadsUpCheck(Context context) {
+        if (!systemUiMain || headsUpCheckRegistered) return;
+        try {
+            HeadsUpCheck.register(context, this::headsUpReport);
+            headsUpCheckRegistered = true;
+        } catch (RuntimeException | LinkageError error) {
+            log(Log.ERROR, "FlymeMod", "Cannot register heads-up check", error);
+        }
+    }
 
     private void initializeSettings(java.util.function.Consumer<SettingsSnapshot> apply, String threadName) {
         settingsReader = new AsyncSettingsSnapshot<>(java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
@@ -3098,7 +3127,7 @@ public final class XposedInit extends XposedModule {
     private SettingsSnapshot readSettingsSnapshot() {
         try (Cursor source = settingsContext.getContentResolver().query(ModuleSettings.URI, null, null, null, null)) {
             if (source == null || !source.moveToFirst()) return null;
-            if ("com.android.systemui".equals(hookPackageName)) HeadsUpStatus.reply(source);
+            if (systemUiMain) HeadsUpCheck.replyIfRequested(settingsContext, source, this::headsUpReport);
             // Older providers may also expose removed, non-numeric settings.
             return new SettingsSnapshot(source.getColumnNames(),
                     i -> source.getType(i) == Cursor.FIELD_TYPE_INTEGER ? source.getInt(i) : null);
@@ -3198,6 +3227,8 @@ public final class XposedInit extends XposedModule {
         Context app = context.getApplicationContext();
         Context appContext = app != null ? app : context;
         settingsContext = appContext;
+        // Some builds use a different Application class or load the module late.
+        registerHeadsUpCheck(appContext);
         ContentObserver observer = new ContentObserver(mainHandler) {
             @Override public void onChange(boolean selfChange) {
                 settingsReader.invalidate();
