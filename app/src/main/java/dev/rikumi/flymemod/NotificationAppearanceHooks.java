@@ -184,6 +184,13 @@ final class NotificationAppearanceHooks {
     private boolean shouldSuppressCardBlur(View view) throws ReflectiveOperationException {
         return shadeBackdropShrunk.getAsBoolean() && !floating(view);
     }
+    private boolean keepNativePopup(View view) throws ReflectiveOperationException {
+        if (!fill.get().glass || !floating(view)) return false;
+        View host = landscapeClass.isInstance(view) ? view : parentRow(view);
+        WeakReference<State> reference = states.get(host);
+        State state = reference == null ? null : reference.get();
+        return state == null || state.popup == null || !state.popup.rendering;
+    }
     private boolean night(View view) {
         return (view.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -192,7 +199,7 @@ final class NotificationAppearanceHooks {
         NotificationFill current = fill.get();
         boolean night = night(view);
         // With the switch off, preserve the exact native tint, including live notifications.
-        if (!current.enabled(night)) return nativeColor;
+        if (!current.enabled(night) || keepNativePopup(view)) return nativeColor;
         // The opaque heads-up fallback belongs to the original dark theme only.
         if (!current.glass && night && floating(view)) return blur ? DARK_BLUR_COLOR : DARK_SOLID_COLOR;
         return current.color(night, blur);
@@ -368,7 +375,7 @@ final class NotificationAppearanceHooks {
                         && types[5] == boolean.class && types[6] == int.class;
                 installer.hook("com.flyme.systemui.utils.MzBlurUtils", "setBackgroundBlurDrawable", chain -> {
                     View view=(View)chain.getArg(0);
-                    if (!target(view)) return chain.proceed();
+                    if (!target(view) || keepNativePopup(view)) return chain.proceed();
                     settings.accept(view.getContext());
                     boolean suppress = shouldSuppressCardBlur(view);
                     NotificationFill current = fill.get();
@@ -554,7 +561,7 @@ final class NotificationAppearanceHooks {
         float originalRadius, originalMax;
         int lastColor=Integer.MIN_VALUE;
         float lastRadius=-1;
-        boolean lastLight, lastCorners, lastFloating, lastBlurEnabled, lastSuppressCardBlur;
+        boolean lastLight, lastCorners, lastFloating, lastBlurEnabled, lastSuppressCardBlur, lastRendering;
         HeadsUpBackdrop popup;
         boolean popupFailed;
         int lastBlurRadius=-1;
@@ -715,7 +722,8 @@ final class NotificationAppearanceHooks {
             }
             boolean isFloating=floating(view);
             updatePopup(view, isFloating);
-            if(enabled(view)) {
+            lastRendering = popup != null && popup.rendering;
+            if(enabled(view) && (!isFloating || !fill.get().glass || lastRendering)) {
                 if(media || landscape) {
                     Drawable drawable=view.getBackground();
                     if(drawable!=null && !drawable.getClass().getName().endsWith("BackgroundBlurDrawable")
@@ -757,6 +765,7 @@ final class NotificationAppearanceHooks {
             boolean currentSuppressCardBlur=shadeBackdropShrunk.getAsBoolean() && !currentFloating;
             boolean layout = currentCorners != lastCorners || (currentCorners && radius(view) != lastRadius);
             boolean changed=layout || night(view)!=lastNight || currentFloating!=lastFloating || currentLight!=lastLight
+                    || lastRendering != (popup != null && popup.rendering)
                     || currentBlurEnabled!=lastBlurEnabled || currentBlurRadius!=lastBlurRadius
                     || currentSuppressCardBlur!=lastSuppressCardBlur
                     || (currentLight && color(view,true)!=lastColor);

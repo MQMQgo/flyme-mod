@@ -4,9 +4,14 @@ package dev.rikumi.flymemod;
 final class HeadsUpStatus {
     static final int ROW = 1, CARD = 2, DEDICATED = 3, PUSH_VIEW = 4, PUSH_DRAWABLE = 5, LANDSCAPE = 6;
     private static final int MEASURED = 16, LAYER = 32, FILL = 64, BATCH = 128;
+    private static final int WINDOW = 256, DECLINED = 512, WAITING = 1024;
     private static volatile HeadsUpStatus last;
     private volatile int path;
-    private volatile boolean measured, layer, filled, batched;
+    private volatile boolean measured, layer, filled;
+    private volatile int submission;
+    private volatile boolean accepted;
+    private boolean waiting;
+    private long ticket;
 
     void measure(int route, boolean visible) {
         boolean first = path == 0;
@@ -16,13 +21,43 @@ final class HeadsUpStatus {
     }
     void layerReady() { layer = true; }
     void drewFill() { if (!filled) filled = true; }
-    void inBatch() { if (!batched) batched = true; }
+    // Transitions are serialized by the window compositor. The UI only needs
+    // a volatile read on an unchanged frame. Never retain a view in this record.
+    boolean accepted() { return accepted; }
+    boolean needsDispatch() { return submission == DECLINED; }
+    long beginSubmission() {
+        layerReady();
+        if (waiting || accepted) return 0;
+        waiting = true;
+        submission = WAITING;
+        return ++ticket;
+    }
+    boolean committed(long id) {
+        if (!waiting || id != ticket) return false;
+        waiting = false;
+        submission = BATCH | WINDOW;
+        accepted = true;
+        return true;
+    }
+    void inBatch() {
+        waiting = false;
+        submission = BATCH;
+        accepted = true;
+    }
+    void declined() {
+        withdrawn();
+        submission = DECLINED;
+    }
+    void withdrawn() {
+        waiting = false;
+        accepted = false;
+    }
     static void clear() { last = null; }
 
     static int snapshot() {
         HeadsUpStatus s = last;
         return s == null ? 0 : s.path | (s.measured ? MEASURED : 0) | (s.layer ? LAYER : 0)
-                | (s.filled ? FILL : 0) | (s.batched ? BATCH : 0);
+                | (s.filled ? FILL : 0) | s.submission;
     }
 
     // Zero is a valid reply, even before the first popup. Negative values describe
@@ -53,8 +88,11 @@ final class HeadsUpStatus {
         if (route == null) return "无法识别绘制状态，点此重试";
         if ((code & MEASURED) == 0) return route + " · 未取得可见区域";
         if ((code & LAYER) == 0) return route + " · 玻璃图层未就绪";
+        if ((code & WAITING) != 0) return route + " · 窗口尚未确认，保留系统背景";
+        if ((code & DECLINED) != 0) return route + " · 窗口未接收玻璃，保留系统背景";
         if ((code & BATCH) == 0) return route + " · 未收到玻璃合成区域";
         if ((code & FILL) == 0 && (code & 15) != LANDSCAPE) return route + " · 底色未绘制";
+        if ((code & WINDOW) != 0) return route + " · 窗口已确认玻璃提交";
         return route + " · 已提交玻璃合成区域";
     }
 }

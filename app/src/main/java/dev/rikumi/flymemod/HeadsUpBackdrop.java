@@ -1,6 +1,7 @@
 package dev.rikumi.flymemod;
 
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
@@ -15,6 +16,7 @@ import android.view.ViewGroup;
 /** Geometry in the popup row's coordinate system, shared by the fill and the glass region. */
 final class HeadsUpBackdrop {
     final HeadsUpStatus status = new HeadsUpStatus();
+    final TileBackdropBatch.Popup window = new TileBackdropBatch.Popup(status);
     final Rect bounds = new Rect();
     final Rect clip = new Rect();
     float radius;
@@ -23,6 +25,8 @@ final class HeadsUpBackdrop {
     boolean inlineBackground, awaitingChild, missingChildHook;
     View surface;
     private final RectF mapped = new RectF();
+    private final int[] location = new int[2];
+    private final float[] origin = new float[2];
     private final Outline outline = new Outline();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect drawnBounds = new Rect(), drawnClip = new Rect();
@@ -94,6 +98,26 @@ final class HeadsUpBackdrop {
         if (!(radius > 0f)) radius = Math.min(26f * host.getResources().getDisplayMetrics().density,
                 shortSide * 0.27f);
         radius = Math.min(radius, shortSide * 0.5f);
+    }
+
+    // Use window coordinates, never screen coordinates. The child transforms are
+    // already included in bounds, so only apply the row and its ancestors here.
+    boolean mapToWindow(View host, Matrix toRoot, RectF visible) {
+        Matrix rootMatrix = host.getRootView().getMatrix();
+        if (!rootMatrix.isIdentity()) toRoot.postConcat(rootMatrix);
+        if (!toRoot.rectStaysRect()) return false;
+        host.getLocationInWindow(location);
+        origin[0] = origin[1] = 0;
+        toRoot.mapPoints(origin);
+        toRoot.postTranslate(location[0] - origin[0], location[1] - origin[1]);
+        mapped.set(bounds);
+        toRoot.mapRect(mapped);
+        mapped.round(window.bounds);
+        if (window.bounds.isEmpty()) return false;
+        window.clip.set(visible);
+        toRoot.mapRect(window.clip);
+        window.radius = radius * Math.min(mapped.width() / bounds.width(), mapped.height() / bounds.height());
+        return window.clip.intersect(window.bounds.left, window.bounds.top, window.bounds.right, window.bounds.bottom);
     }
 
     void updateFill(View host, int color) {

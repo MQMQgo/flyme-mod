@@ -346,10 +346,12 @@ final class TileBackdropHooks {
                     log.accept("Cannot batch live tile backdrop regions",error);
                 }
             }
-            if (batchFailed && batchCompositor != null) composed = batchCompositor.withoutOwned(original);
+            if (batchFailed && batchCompositor != null) composed = batchCompositor.withoutOwned(chain.getThisObject(), original);
             Object result = composed == original ? chain.proceed()
                     : chain.proceed(new Object[]{composed,chain.getArg(1)});
-            if (reportedRegions.get() || shaderId == 0) return result;
+            if (batchCompositor != null && composed != null && !Boolean.FALSE.equals(result))
+                batchCompositor.dispatched(chain.getThisObject(), composed);
+            if (reportedRegions.get() || shaderId == 0 || original == null) return result;
             Object[] regions = (Object[]) chain.getArg(0);
             int count = 0; Object sample = null;
             for (Object region : regions) {
@@ -454,7 +456,6 @@ final class TileBackdropHooks {
     private void handOffPopup(View host, HeadsUpBackdrop popup, boolean rendering) {
         if (popup == null || popup.rendering == rendering) return;
         popup.rendering = rendering;
-        if (rendering) popup.status.layerReady();
         host.invalidate();
         // A child's pre-draw listener may already have run this frame. Only
         // retire the list effect once its replacement can actually be drawn.
@@ -612,7 +613,6 @@ final class TileBackdropHooks {
         State(View view, int networkRole, HeadsUpBackdrop popup) {
             owner = new WeakReference<>(view); this.networkRole = networkRole;
             this.popup = popup;
-            if (popup != null) tileData.popupStatus = popup.status;
             slider = view.getClass().getName().equals(SLIDER_OWNER);
             notification = popup != null || notificationBackground.isInstance(view);
             media = mediaClass.isInstance(view);
@@ -629,7 +629,7 @@ final class TileBackdropHooks {
             warmupObserved = false;
             observeWarmup(view);
             update();
-            if (effect == null) schedulePrewarmAttach();
+            if (popup == null && effect == null) schedulePrewarmAttach();
         }
         @Override public void onLayoutChange(View view,int left,int top,int right,int bottom,
                 int oldLeft,int oldTop,int oldRight,int oldBottom) {
@@ -644,6 +644,10 @@ final class TileBackdropHooks {
         @Override public boolean onPreDraw() {
             View view = owner.get();
             if (view == null || retired) return true;
+            if (popup != null) {
+                update();
+                return true;
+            }
             if (!(notification || media ? notificationsEnabled : enabled).getAsBoolean()) {
                 if (effect != null) remove(view);
                 return true;
@@ -653,7 +657,7 @@ final class TileBackdropHooks {
                 return true;
             }
             ShadeMotionBudget.beginFrameIfNeeded();
-            if (popup == null && ShadeMotionBudget.isAnimating() && effect != null && !appliedBounds.isEmpty()
+            if (ShadeMotionBudget.isAnimating() && effect != null && !appliedBounds.isEmpty()
                     && !ShadeMotionBudget.hasBudget(ShadeMotionBudget.BACKDROP_BUDGET_NANOS)) {
                 ShadeMotionBudget.markDeferred();
                 return true;
@@ -662,6 +666,12 @@ final class TileBackdropHooks {
             return true;
         }
         void remove(View view) {
+            if (popup != null) {
+                if (batchCompositor != null) batchCompositor.hidePopup(effectRoot.get(), popup.window);
+                effectRoot.clear();
+                handOffPopup(view, popup, false);
+                return;
+            }
             if (effect != null) {
                 effect.setVisible(false,false); view.getOverlay().remove(effect);
             }
@@ -677,11 +687,10 @@ final class TileBackdropHooks {
             appliedAlpha = -1;
             previousDensity = -1;
             drawableRenderable = false;
-            handOffPopup(view, popup, false);
             for(float[] clip:appliedMediaClips)java.util.Arrays.fill(clip,Float.NaN);
         }
         boolean needsPrewarmAttach() {
-            if (effect != null || failed) return false;
+            if (popup != null || effect != null || failed) return false;
             View view = owner.get();
             if (view == null || !view.isAttachedToWindow()) return false;
             if (!(notification || media ? notificationsEnabled : enabled).getAsBoolean()) return false;
@@ -727,11 +736,65 @@ final class TileBackdropHooks {
                 log.accept("Cannot pre-attach live tile backdrop", error);
             }
         }
+        private void updatePopup(View view) throws ReflectiveOperationException {
+            int flags = notificationGlassFlags.getAsInt();
+            if (flags == LiquidGlass.OFF || batchCompositor == null || batchFailed || failed
+                    || popup.bounds.isEmpty() || !view.isAttachedToWindow() || !view.isShown()
+                    || view.getWindowVisibility() != View.VISIBLE) {
+                remove(view);
+                return;
+            }
+            float opacity = popup.alpha;
+            for (View current = view; current != null;
+                    current = current.getParent() instanceof View parent ? parent : null) {
+                opacity *= current.getAlpha();
+            }
+            if (!(opacity > 0f)) { remove(view); return; }
+            Object root = cachedRoot.get();
+            if (root == null) {
+                root = getRoot.invoke(view);
+                if (root != null) cachedRoot = new WeakReference<>(root);
+            }
+            if (root == null || batchCompositor.prepare(root) == null) {
+                remove(view);
+                return;
+            }
+            bounds.set(popup.bounds);
+            updateVisibleBounds(view);
+            if (visibleBounds.isEmpty() || !popup.mapToWindow(view, toAncestor, visibleBounds)) {
+                remove(view);
+                return;
+            }
+            if (effectRoot.get() != root) {
+                remove(view);
+                effectRoot = new WeakReference<>(root);
+            }
+            ShadeMotionBudget.beginFrameIfNeeded();
+            boolean moving = ShadeMotionBudget.isAnimating();
+            if (moving) ShadeMotionBudget.markDeferred();
+            boolean color = notificationColorEnabled.getAsBoolean();
+            float saturation = color ? (float) Math.max(0.0, Math.min(1.0, notificationSaturation.getAsDouble())) : 0f;
+            boolean night = (view.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                    == Configuration.UI_MODE_NIGHT_YES;
+            boolean accepted = batchCompositor.showPopup(root, popup.window, flags, Math.min(opacity, 1f),
+                    view.getResources().getDisplayMetrics().density, saturation, color && night ? .1f : 0f, moving);
+            handOffPopup(view, popup, accepted);
+        }
+
         void update() {
             View view = owner.get();
             if (view == null || retired) return;
-            if (notification && (popup != null ? notificationGlassFlags.getAsInt() == LiquidGlass.OFF
-                    : coveredByPopup(view))) {
+            if (popup != null) {
+                try {
+                    updatePopup(view);
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    remove(view);
+                    failed = true;
+                    log.accept("Cannot prepare heads-up window glass", error);
+                }
+                return;
+            }
+            if (notification && coveredByPopup(view)) {
                 if (effect != null && drawableRenderable) setEffectVisibility(false, 0);
                 return;
             }
@@ -770,7 +833,7 @@ final class TileBackdropHooks {
                 if (notification) {
                     // SystemUI's card fade is independent of the user-selected fill alpha.
                     // A transparent white tint must still refract the backdrop.
-                    alpha *= popup != null ? popup.alpha : notificationAlpha.getInt(view) / 255f;
+                    alpha *= notificationAlpha.getInt(view) / 255f;
                     if (alpha <= 0f) {
                         if (effect != null) setEffectVisibility(false, 0);
                         return;
@@ -790,7 +853,7 @@ final class TileBackdropHooks {
                     return;
                 }
                 Drawable background = view.getBackground();
-                if (notification && popup == null) background = (Drawable)notificationDrawable.get(view);
+                if (notification) background = (Drawable)notificationDrawable.get(view);
                 else if (tileBackground.getDeclaringClass().isInstance(view)) background = (Drawable) tileBackground.get(view);
                 else if (customTileBackground.getDeclaringClass().isInstance(view))
                     background = (Drawable) customTileBackground.get(view);
@@ -802,11 +865,7 @@ final class TileBackdropHooks {
                 boolean smooth = smoothDrawable.isInstance(background);
                 float radius = 0, smoothing = 0;
                 int cachedNotificationActualHeight = -1;
-                if (popup != null) {
-                    bounds.set(popup.bounds);
-                    radius = popup.radius;
-                    smooth = false;
-                } else if (notification) {
+                if (notification) {
                     if (background == null && notificationGlassFlags.getAsInt() == LiquidGlass.OFF) { remove(view); return; }
                     cachedNotificationActualHeight = ((Number)notificationActualHeight.invoke(view)).intValue();
                     NotificationBackdropGeometry.setBounds(bounds, view.getWidth(),
@@ -856,9 +915,7 @@ final class TileBackdropHooks {
                     if (effect != null) setEffectVisibility(false,0);
                     return;
                 }
-                if (popup != null)
-                    intersectClip(popup.clip.left, popup.clip.top, popup.clip.right, popup.clip.bottom);
-                else if (notification && !notificationExpanding.getBoolean(view))
+                if (notification && !notificationExpanding.getBoolean(view))
                     intersectClip(bounds.left,notificationClipTop.getInt(view),bounds.right,
                             cachedNotificationActualHeight-notificationClipBottom.getInt(view));
                 if (!notification && !media && networkRole != 3 && corners != null && corners.isEnabled()) {
@@ -890,7 +947,7 @@ final class TileBackdropHooks {
                 }
                 if (media) dataChanged |= updateMediaUniforms();
                 if (notification) {
-                    float[] radii=popup == null ? (float[])notificationRadii.get(view) : null;
+                    float[] radii=(float[])notificationRadii.get(view);
                     boolean uniform=radii == null || !(notificationDrawable.get(view) instanceof LayerDrawable);
                     float a=uniform?radius:radii[0], b=uniform?radius:radii[2];
                     float c=uniform?radius:radii[4], d=uniform?radius:radii[6];
@@ -1025,10 +1082,6 @@ final class TileBackdropHooks {
                 effect.invalidateSelf();
             }
             drawableRenderable=renderable;
-            if (popup != null) {
-                View host = owner.get();
-                if (host != null) handOffPopup(host, popup, renderable);
-            }
         }
         private void updateVisibleBounds(View view) throws ReflectiveOperationException {
             NotificationStackLayers.Layer stackLayer = null;
@@ -1137,6 +1190,10 @@ final class TileBackdropHooks {
             }
             if (notification && tileData.stackLayer != stackLayer) tileData.stackLayer = stackLayer;
             intersectClip(bounds.left,bounds.top,bounds.right,bounds.bottom);
+            if (popup != null) {
+                intersectClip(popup.clip.left, popup.clip.top, popup.clip.right, popup.clip.bottom);
+                if (!hasTransform) toAncestor.setTranslate(offsetX, offsetY);
+            }
         }
         private void addMediaClip(float left,float top,float right,float bottom,float radius,boolean hasTransform,float offsetX,float offsetY) {
             addMediaClip(left,top,right,bottom,radius,radius,hasTransform,offsetX,offsetY);

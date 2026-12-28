@@ -1,6 +1,7 @@
 package dev.rikumi.flymemod;
 
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -147,6 +148,10 @@ final class TileBackdropBatch {
                         observed.prepared = null;
                         observed.batch = null;
                         observed.batches.clear();
+                        for (Popup popup : observed.popups) popup.withdraw();
+                        observed.popups.clear();
+                        observed.composed = null;
+                        updateAwaitingDispatch();
                     }
                     view.removeOnAttachStateChangeListener(this);
                 }
@@ -451,6 +456,8 @@ final class TileBackdropBatch {
         final WeakReference<View> view;
         final ShaderWarmupGate gate = new ShaderWarmupGate();
         final List<Batch> batches = new ArrayList<>(4);
+        final List<Popup> popups = new ArrayList<>(1);
+        Object[] composed;
         volatile Phase phase = Phase.WAITING_IDLE;
         long ticket;
         boolean scheduled, prewarmHost;
@@ -518,7 +525,9 @@ final class TileBackdropBatch {
         }
     }
 
-    synchronized Object[] withoutOwned(Object[] regions) throws IllegalAccessException { return nativeOnly(regions); }
+    synchronized Object[] withoutOwned(Object root, Object[] regions) throws IllegalAccessException {
+        return includePopups(root, regions == null ? null : nativeOnly(regions));
+    }
 
     private Object[] nativeOnly(Object[] regions) throws IllegalAccessException {
         if (tileIds.isEmpty()) return regions;
@@ -547,7 +556,193 @@ final class TileBackdropBatch {
         return warmup.batches.get(batchIndex);
     }
 
+    // A heads-up row can draw while Flyme's collapsed shade reports zero
+    // drawable regions. Keep its glass independent of the row's ViewOverlay.
+    static final class Popup {
+        final HeadsUpStatus status;
+        final Rect bounds = new Rect();
+        final RectF clip = new RectF();
+        float radius;
+        private Batch current, spare;
+
+        Popup(HeadsUpStatus status) { this.status = status; }
+
+        private void withdraw() {
+            status.withdrawn();
+            // Do not reuse the identity of a region from a previous appearance.
+            current = spare = null;
+        }
+    }
+
+    private volatile boolean awaitingDispatch;
+
+    private boolean submitOnDraw(Object root, Runnable committed, boolean clearing)
+            throws ReflectiveOperationException {
+        SurfaceControl surface = (SurfaceControl) surfaceControl.invoke(root);
+        if (surface == null || !surface.isValid()) return false;
+        try (SurfaceControl.Transaction tx = new SurfaceControl.Transaction()) {
+            // Normal batch packets can be rewritten on RenderThread. Serialize
+            // them under the same lock, then release it before scheduling a draw.
+            View view;
+            synchronized (this) {
+                Warmup warmup = warmups.get(root);
+                if (warmup == null) return false;
+                view = warmup.view.get();
+                // Pick up the latest native list even if RenderThread dispatched
+                // another frame while the UI thread was preparing this transaction.
+                setRegions.invoke(tx, surface, withPopups(warmup));
+            }
+            if (committed != null) tx.addTransactionCommittedListener(main::post, committed::run);
+            boolean queued = Boolean.TRUE.equals(applyOnDraw.invoke(root, tx));
+            if (queued && view != null) view.postInvalidateOnAnimation();
+            if (!queued && clearing && surface.isValid()) tx.apply();
+            return queued;
+        }
+    }
+
+    private Object[] withPopups(Warmup warmup) {
+        Object[] base = warmup.composed != null ? warmup.composed : warmup.nativeRegions;
+        int n = base == null ? 0 : base.length;
+        if (warmup.popups.isEmpty() && base != null) return base;
+        Object[] result = (Object[]) Array.newInstance(regionClass, n + warmup.popups.size());
+        if (n > 0) System.arraycopy(base, 0, result, 0, n);
+        for (int i = 0; i < warmup.popups.size(); i++)
+            result[n + i] = warmup.popups.get(i).current.region;
+        return result;
+    }
+
+    // UI thread only. Reuse the already presented shader, with a single
+    // notification slot and no list clip, media mask or control-center hole.
+    boolean showPopup(Object root, Popup popup, int flags, float opacity, float density,
+                      float saturation, float boost, boolean moving) throws ReflectiveOperationException {
+        Batch old = popup.current;
+        float mode = moving ? 1f : 0f;
+        int shape = flags | FLAG_NOTIF;
+        Rect box = popup.bounds;
+        RectF clip = popup.clip;
+        if (old != null && old.bounds.equals(box)
+                && matches(old.tileClip[0], clip.left, clip.top, clip.right, clip.bottom)
+                && matches(old.tileParam[0], popup.radius, popup.radius, opacity, shape)
+                && matches(old.mediaMeta, -1f, mode, density, boost)
+                && old.meta[2] == saturation) return popup.status.accepted();
+
+        long ticket;
+        synchronized (this) {
+            Warmup warmup = warmups.get(root);
+            if (warmup == null || warmup.phase != Phase.READY || !warmup.gate.ready()) return false;
+            Batch batch = popup.spare;
+            if (batch == null)
+                batch = new Batch(createDrawable.invoke(root, warmup.batch.shaderId), MAX_TILES);
+            batch.bounds.set(box);
+            // Some ROMs copy mRect instead of retaining the drawable's Rect.
+            ((Rect) rect.get(batch.region)).set(box);
+            batch.setVec(batch.tileBox[0], box.left, box.top, box.right, box.bottom);
+            batch.setVec(batch.groupBounds[0], box.left, box.top, box.right, box.bottom);
+            batch.setVec(batch.tileClip[0], clip.left, clip.top, clip.right, clip.bottom);
+            batch.setVec(batch.tileParam[0], popup.radius, popup.radius, opacity, shape);
+            batch.setVec(batch.meta, 1f, saturation, saturation, 0f);
+            batch.setVec(batch.mediaMeta, -1f, mode, density, boost);
+            serialize(batch);
+            popup.spare = old;
+            popup.current = batch;
+            if (old == null) warmup.popups.add(popup);
+            ticket = popup.status.beginSubmission();
+        }
+        boolean queued = false;
+        try {
+            // The first accepted transaction is enough to hand off the native
+            // background. Keep its ticket across motion, not one per frame.
+            Runnable committed = ticket == 0 ? null : () -> windowCommitted(root, popup, ticket);
+            queued = submitOnDraw(root, committed, false);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            if (old == null) log.accept("Cannot queue heads-up window glass", error);
+        }
+        if (!queued) {
+            synchronized (this) {
+                // A normal Flyme dispatch can still pick up this prepared slot.
+                popup.status.declined();
+                awaitingDispatch = true;
+            }
+        }
+        return popup.status.accepted();
+    }
+
+    private synchronized void windowCommitted(Object root, Popup popup, long ticket) {
+        Warmup warmup = warmups.get(root);
+        if (warmup == null || !warmup.popups.contains(popup) || !popup.status.committed(ticket)) return;
+        View view = warmup.view.get();
+        if (view != null) view.postInvalidateOnAnimation();
+        updateAwaitingDispatch();
+    }
+
+    private static boolean matches(float[] values, float a, float b, float c, float d) {
+        return values[0] == a && values[1] == b && values[2] == c && values[3] == d;
+    }
+
+    void hidePopup(Object root, Popup popup) {
+        if (popup.current == null) return;
+        synchronized (this) {
+            Warmup warmup = root == null ? null : warmups.get(root);
+            popup.withdraw();
+            if (warmup == null || !warmup.popups.remove(popup)) return;
+            updateAwaitingDispatch();
+        }
+        try {
+            submitOnDraw(root, null, true);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            log.accept("Cannot restore window after heads-up dismissal", error);
+        }
+    }
+
+    // Called only after the original ViewRoot dispatch returned successfully.
+    void dispatched(Object root, Object[] regions) {
+        if (!awaitingDispatch) return;
+        synchronized (this) {
+            Warmup warmup = warmups.get(root);
+            if (warmup == null) return;
+            for (Popup popup : warmup.popups) {
+                if (!popup.status.needsDispatch()) continue;
+                for (Object region : regions) {
+                    if (popup.current.region != region) continue;
+                    popup.status.inBatch();
+                    View view = warmup.view.get();
+                    if (view != null) view.postInvalidateOnAnimation();
+                    break;
+                }
+            }
+            updateAwaitingDispatch();
+        }
+    }
+
+    private void updateAwaitingDispatch() {
+        if (!awaitingDispatch) return;
+        for (Warmup warmup : warmups.values())
+            for (Popup popup : warmup.popups)
+                if (popup.status.needsDispatch()) return;
+        awaitingDispatch = false;
+    }
+
     synchronized Object[] compose(Object root, Object[] regions) throws ReflectiveOperationException {
+        if (regions == null) {
+            Warmup warmup = warmups.get(root);
+            if (warmup != null) {
+                warmup.nativeRegions = null;
+                if (warmup.phase == Phase.PRESENTING) return append(null, warmup.batch.region);
+            }
+        }
+        return includePopups(root, regions == null ? null : composeTiles(root, regions));
+    }
+
+    private Object[] includePopups(Object root, Object[] base) {
+        Warmup warmup = warmups.get(root);
+        if (warmup == null || warmup.phase != Phase.READY) return base;
+        // Always start with the freshly composed list. Native dispatch replaces
+        // the entire window's regions, including an on-draw popup transaction.
+        warmup.composed = base;
+        return warmup.popups.isEmpty() ? base : withPopups(warmup);
+    }
+
+    private Object[] composeTiles(Object root, Object[] regions) throws ReflectiveOperationException {
         Warmup warmup = warmups.get(root);
         int len = regions.length;
         if (ownedFlagsBuf.length < len) ownedFlagsBuf = new boolean[len];
@@ -707,7 +902,6 @@ final class TileBackdropBatch {
                 }
 
                 int flags = tile.glassFlags;
-                if (tile.popupStatus != null && flags != LiquidGlass.OFF) tile.popupStatus.inBatch();
                 if (isSmooth) flags |= FLAG_SMOOTH;
                 movingGlass |= tile.movingGlass;
                 if (!hasDensity && tile.density > 0f) { density = tile.density; hasDensity = true; }
@@ -777,13 +971,15 @@ final class TileBackdropBatch {
             dirty = true;
         }
 
-        if (dirty) {
-            Parcel packet = (Parcel) uniforms.get(batch.region);
-            packet.setDataSize(0);
-            packet.setDataPosition(0);
-            writeUniforms.invoke(batch.region, batch.drawable);
-            batch.dirty = false;
-        }
+        if (dirty) serialize(batch);
+    }
+
+    private void serialize(Batch batch) throws ReflectiveOperationException {
+        Parcel packet = (Parcel) uniforms.get(batch.region);
+        packet.setDataSize(0);
+        packet.setDataPosition(0);
+        writeUniforms.invoke(batch.region, batch.drawable);
+        batch.dirty = false;
     }
 
     final class Batch {
@@ -844,7 +1040,6 @@ final class TileBackdropBatch {
     }
 
     static final class Tile {
-        HeadsUpStatus popupStatus;
         volatile NotificationStackLayers.Layer stackLayer;
         private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
