@@ -1,0 +1,38 @@
+// A clear centre with continuous, gently directional light on the inside of the rim.
+uniform float2 u_size;
+uniform float4 u_notificationCorners; // top left, top right, bottom right, bottom left
+uniform float4 u_light;               // glint width, glow depth, glint alpha, glow alpha
+uniform float u_masked;
+uniform shader uMask;
+
+half4 main(float2 xy) {
+    float2 halfSize = u_size * 0.5;
+    float2 p = xy - halfSize;
+    float radius = p.x < 0.0
+        ? (p.y < 0.0 ? u_notificationCorners.x : u_notificationCorners.w)
+        : (p.y < 0.0 ? u_notificationCorners.y : u_notificationCorners.z);
+    radius = clamp(radius, 0.0, min(halfSize.x, halfSize.y));
+    float2 q = abs(p) - halfSize + radius;
+    float depth;
+    float coverage;
+    if (u_masked > 0.5) {
+        // The native path stores coverage in alpha and normalised depth in red.
+        half4 mask = uMask.eval(xy);
+        coverage = mask.a;
+        if (coverage <= 0.0 || mask.r >= coverage) return half4(0.0);
+        depth = mask.r * u_light.y / coverage;
+    } else {
+        depth = radius - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+        if (depth <= -0.5 || depth >= u_light.y) return half4(0.0);
+        coverage = clamp(depth + 0.5, 0.0, 1.0);
+    }
+
+    // Light grazes both opposing diagonals, leaving a softer line on the straight sides.
+    float2 arc = max(q, 0.0);
+    float diagonal = 2.0 * arc.x * arc.y / max(dot(arc, arc), 1.0);
+    float gain = 0.81 + diagonal * (p.x * p.y > 0.0 ? 0.42 : 0.15);
+    float glint = 1.0 - smoothstep(0.0, u_light.x, depth);
+    float glow = max(1.0 - max(depth, 0.0) / u_light.y, 0.0);
+    float alpha = (u_light.z * glint + u_light.w * glow * glow) * gain * coverage;
+    return half4(alpha);
+}

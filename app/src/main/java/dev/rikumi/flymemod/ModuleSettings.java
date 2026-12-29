@@ -21,6 +21,15 @@ public final class ModuleSettings {
     public static final String LAUNCHER_HIDE_APP_MENU = "launcher_hide_app_menu";
     public static final String SETTINGS_PAGE_EXTRA = "flymemod_settings_page";
     public static final String NOTIFICATION_CONTOUR = "coloros_notification_contour";
+    public static final String NOTIFICATION_CONTOUR_STYLE = "notification_contour_style";
+    public static final int CONTOUR_CLASSIC = 0;
+    public static final int CONTOUR_SOFT = 1;
+
+    public static int notificationContourStyle(SharedPreferences prefs) {
+        return prefs.getInt(NOTIFICATION_CONTOUR_STYLE, CONTOUR_CLASSIC) == CONTOUR_SOFT
+                ? CONTOUR_SOFT : CONTOUR_CLASSIC;
+    }
+
     public static final String NOTIFICATION_STACK = "notification_stack";
     public static final String NOTIFICATION_STACK_ALL = "notification_stack_all";
     public static final String NOTIFICATION_STACK_ANCHOR = "notification_stack_anchor_dp";

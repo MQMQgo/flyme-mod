@@ -220,7 +220,14 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     ),
     "notification" to listOf(
         SettingsGroup("轮廓光", listOf(
-            SwitchItem(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光"),
+            SwitchItem(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光", children = listOf(
+                SelectItem(ModuleSettings.NOTIFICATION_CONTOUR_STYLE, "轮廓光样式",
+                    options = listOf("经典", "柔光玻璃"),
+                    values = listOf(ModuleSettings.CONTOUR_CLASSIC, ModuleSettings.CONTOUR_SOFT),
+                    subtitle = "经典突出上下亮边，柔光玻璃沿四周向内渐淡",
+                    resolveInitialValue = { prefs, _ -> ModuleSettings.notificationContourStyle(prefs) },
+                ),
+            )),
             liquidGlass(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP,
                 ModuleSettings.NOTIFICATION_GLASS_REFRACTION),

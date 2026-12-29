@@ -293,7 +293,11 @@ final class ColorOsMaterialHooks {
         mediaSwipeCorners.refresh();
         for (View view : new ArrayList<>(hosts.keySet())) if (view != null) apply(view);
         for (View view : new ArrayList<>(notificationContours.keySet())) if (view != null) view.invalidate();
-        for (ButtonStyle button : new ArrayList<>(notificationButtons.values())) button.update();
+        for (ButtonStyle button : new ArrayList<>(notificationButtons.values())) {
+            button.update();
+            // The rim can change independently of the button fill and glyph.
+            if (button.styled != null) button.styled.invalidateSelf();
+        }
         for (DeleteBadgeDrawable badge : new ArrayList<>(deleteBadges.values())) badge.invalidateSelf();
     }
 
@@ -607,7 +611,7 @@ final class ColorOsMaterialHooks {
                     ctx = appContext.createPackageContext("dev.rikumi.flymemod", 0);
                     assets = ctx;
                 }
-                for (String name : new String[]{"contour_round", "contour_native_path"}) {
+                for (String name : new String[]{"contour_round", "contour_native_path", "contour_soft"}) {
                     if (!sources.containsKey(name)) {
                         try (java.io.InputStream input = ctx.getAssets().open("coloros_material/" + name + ".agsl")) {
                             sources.put(name, new String(input.readAllBytes(), StandardCharsets.UTF_8));
@@ -711,7 +715,7 @@ final class ColorOsMaterialHooks {
         final boolean notificationScene;
         float popupRadius = -1f;
         final boolean isBrightnessSlider;
-        RuntimeShader round, notificationRound, nativeCurve;
+        RuntimeShader round, notificationRound, nativeCurve, soft, maskOwner;
         Bitmap reusableMaskBitmap;
         Canvas reusableMaskCanvas;
         final Rect visibleBounds = new Rect(), canvasClip = new Rect(), outlineRect = new Rect();
@@ -736,7 +740,7 @@ final class ColorOsMaterialHooks {
         RuntimeShader configuredShader;
         int configuredWidth, configuredHeight;
         float configuredRadius, configuredStroke;
-        boolean configuredNight, configuredLiquid;
+        boolean configuredNight, configuredLiquid, configuredMasked;
         final float[] configuredCorners = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
         final float[] edgeParams = new float[16];
         final float[] shadowParams = new float[16];
@@ -789,17 +793,26 @@ final class ColorOsMaterialHooks {
                 Drawable surface = popupRadius >= 0 ? null : surface(view, view.getBackground());
                 float radius = popupRadius >= 0 ? popupRadius : circularButton ? Math.min(bounds.width(),bounds.height()) / 2f
                         : Math.min(radius(view, surface), Math.min(bounds.width(), bounds.height()) / 2f);
-                RuntimeShader shader;
-                boolean slider = isBrightnessSlider;
-                boolean naturalCard = surface != null && smoothDrawableClass.isInstance(surface);
-                boolean notification = isNotificationBg;
-                if (popupRadius >= 0) {
-                    shader = roundShader(view);
-                } else if (notification) {
+                float density = view.getResources().getDisplayMetrics().density;
+                int scene = notificationScene
+                        ? ContourInnerLight.SCENE_NOTIFICATION
+                        : ((isBrightnessSlider || view instanceof SeekBar)
+                                ? ContourInnerLight.SCENE_SLIDER
+                                : ContourInnerLight.SCENE_TILE);
+                boolean useSoft = ContourInnerLight.softForScene(scene);
+                float depth = useSoft ? ContourInnerLight.softMaskDepth(density)
+                        : ContourInnerLight.cardMaskDepth(density);
+
+                // Both styles follow the same card, including partially rounded groups and custom paths.
+                Path path = null;
+                float[] corners = null;
+                if (popupRadius < 0 && isNotificationBg) {
                     Drawable notificationBackground = (Drawable) field(view, "mBackground");
                     float[] radii = (float[]) field(view, "mCornerRadii");
 
-                    boolean uniform = !(notificationBackground instanceof LayerDrawable);
+                    // During a rebind the host can have a drawable before its eight radii are ready.
+                    boolean uniform = !(notificationBackground instanceof LayerDrawable)
+                            || radii == null || radii.length < 8;
                     if (uniform) radius = ((Number) field(view, "mClipCornerRadius")).floatValue();
                     else {
                         uniform = true;
@@ -807,63 +820,61 @@ final class ColorOsMaterialHooks {
                         radius = radii[0];
                     }
                     if (Double.isFinite(notificationRadius.applyAsDouble(view))) {
-                        float rt=uniform?radius:radii[0], rb=uniform?radius:radii[4];
-                        float strokeW = ContourInnerLight.cardMaskDepth(view.getResources().getDisplayMetrics().density);
-                        Path notifPath = notificationShape.update(0,0,bounds.width(),bounds.height(),rt,rb);
-                        if (animating && !renderedMask.matches(notifPath, bounds.width(), bounds.height(), strokeW)) {
-                            // Avoid per-frame CPU path rasterization + 1MB bitmap upload while dragging/expanding.
-                            ShadeMotionBudget.markDeferred();
-                            shader = roundShader(view);
-                        } else {
-                            shader = nativeCurveShader(view);
-                            setNativeMask(shader, notifPath, bounds, strokeW);
-                        }
-                    } else if (uniform) shader = roundShader(view);
-                    else {
-                        shader = notificationRoundShader(view);
-                        if (configuredCorners[0] != radii[0] || configuredCorners[1] != radii[2]
-                                || configuredCorners[2] != radii[4] || configuredCorners[3] != radii[6]) {
-                            shader.setFloatUniform("u_notificationCorners",radii[0],radii[2],radii[4],radii[6]);
-                            for (int i = 0; i < 4; i++) configuredCorners[i] = radii[i * 2];
-                            shaderGeneration++;
-                        }
+                        float bottomRadius = uniform ? radius : radii[4];
+                        path = notificationShape.update(0, 0, bounds.width(), bounds.height(), radius, bottomRadius);
                     }
+                    if (!uniform && (path == null || useSoft)) corners = radii;
                 } else if (mediaGeometry != null) {
-                    float strokeW = ContourInnerLight.cardMaskDepth(view.getResources().getDisplayMetrics().density);
-                    if (animating && !renderedMask.matches(mediaGeometry.path, bounds.width(), bounds.height(), strokeW)) {
-                        ShadeMotionBudget.markDeferred();
-                        shader = roundShader(view);
-                    } else {
-                        shader = nativeCurveShader(view);
-                        setNativeMask(shader, mediaGeometry.path, bounds, strokeW);
-                    }
-                } else if (slider || naturalCard) {
-                    shader = updateNativeMask(view, bounds, radius, surface, slider, animating) ? nativeCurveShader(view) : roundShader(view);
+                    path = mediaGeometry.path;
+                }
+                if (path != null && animating && (!renderedMask.matches(path, bounds.width(), bounds.height(), depth)
+                        || maskOwner != (useSoft ? soft : nativeCurve))) {
+                    // Avoid per-frame path rasterization and bitmap uploads while dragging or expanding.
+                    ShadeMotionBudget.markDeferred();
+                    path = null;
+                }
+
+                RuntimeShader shader;
+                if (useSoft) {
+                    if (soft == null) soft = new RuntimeShader(source(view, "contour_soft"));
+                    shader = soft;
+                } else if (path != null) shader = nativeCurveShader(view);
+                else if (corners != null) shader = notificationRoundShader(view);
+                else if (!notificationScene && (isBrightnessSlider || smoothDrawableClass.isInstance(surface))) {
+                    shader = updateNativeMask(view, bounds, radius, surface, isBrightnessSlider, animating)
+                            ? nativeCurveShader(view) : roundShader(view);
                 } else shader = roundShader(view);
-
-                float density = view.getResources().getDisplayMetrics().density;
-                float width = ContourInnerLight.cardMaskDepth(density);
+                if (path != null) setNativeMask(shader, path, bounds, depth);
                 boolean dark = night(view);
-                int scene = notificationScene
-                        ? ContourInnerLight.SCENE_NOTIFICATION
-                        : ((isBrightnessSlider || view instanceof SeekBar)
-                                ? ContourInnerLight.SCENE_SLIDER
-                                : ContourInnerLight.SCENE_TILE);
                 boolean liquid = ContourInnerLight.isLiquidGlassForScene(scene);
-
-                if (configuredShader != shader || configuredWidth != bounds.width()
+                boolean masked = path != null;
+                boolean cornersChanged = corners == null ? !Float.isNaN(configuredCorners[0])
+                        : configuredCorners[0] != corners[0] || configuredCorners[1] != corners[2]
+                        || configuredCorners[2] != corners[4] || configuredCorners[3] != corners[6];
+                if (configuredShader != shader || configuredMasked != masked || cornersChanged
+                        || configuredWidth != bounds.width()
                         || configuredHeight != bounds.height() || configuredRadius != radius
-                        || configuredStroke != width || configuredNight != dark || configuredLiquid != liquid) {
+                        || configuredStroke != depth || configuredNight != dark || configuredLiquid != liquid) {
                     shader.setFloatUniform("u_size", bounds.width(), bounds.height());
-                    shader.setFloatUniform("u_fadeDistance", 0f);
-                    shader.setFloatUniform("u_corner", radius);
-                    shader.setFloatUniform("u_weight", .2f);
-                    if (shader == nativeCurve) {
-                        shader.setFloatUniform("uMaskDepth", width);
+                    if (corners != null) {
+                        for (int i = 0; i < 4; i++) configuredCorners[i] = corners[i * 2];
+                        shader.setFloatUniform("u_notificationCorners", configuredCorners);
+                    } else {
+                        configuredCorners[0] = Float.NaN;
+                        if (useSoft) shader.setFloatUniform("u_notificationCorners", radius, radius, radius, radius);
                     }
-                    ContourInnerLight.configure(shader, density, dark, scene, edgeParams, shadowParams);
+                    if (useSoft) {
+                        ContourInnerLight.configureSoft(shader, density, dark, masked);
+                    } else {
+                        shader.setFloatUniform("u_fadeDistance", 0f);
+                        shader.setFloatUniform("u_corner", radius);
+                        shader.setFloatUniform("u_weight", .2f);
+                        if (shader == nativeCurve) shader.setFloatUniform("uMaskDepth", depth);
+                        ContourInnerLight.configure(shader, density, dark, scene, edgeParams, shadowParams);
+                    }
+                    configuredMasked = masked;
                     configuredShader = shader; configuredWidth = bounds.width(); configuredHeight = bounds.height();
-                    configuredRadius = radius; configuredStroke = width; configuredNight = dark; configuredLiquid = liquid;
+                    configuredRadius = radius; configuredStroke = depth; configuredNight = dark; configuredLiquid = liquid;
                     shaderGeneration++;
                 }
                 paint.setShader(shader);
@@ -980,7 +991,7 @@ final class ColorOsMaterialHooks {
                             : (Path) generatePath.invoke(null, 0f, 0f, (float) bounds.width(),
                             (float) bounds.height(), smoothness, radius, false);
                     Bitmap bitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888);
-                    rasterizeMask(bitmap, new Canvas(bitmap), path, stroke);
+                    rasterizeMask(new Canvas(bitmap), path, stroke, false);
                     shared = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                     synchronized (sharedTileMasks) { sharedTileMasks.put(maskKey, shared); }
                 }
@@ -1025,7 +1036,7 @@ final class ColorOsMaterialHooks {
             maskGeneration = nativePath == null ? 0 : nativePath.getGenerationId();
             return true;
         }
-        private void rasterizeMask(Bitmap bitmap, Canvas mask, Path path, float stroke) {
+        private void rasterizeMask(Canvas mask, Path path, float stroke, boolean wide) {
             int saved = mask.save();
             try {
                 mask.clipPath(path);
@@ -1033,9 +1044,12 @@ final class ColorOsMaterialHooks {
                 maskPaint.setColor(Color.RED);
                 mask.drawPath(path, maskPaint);
                 maskPaint.setStyle(Paint.Style.STROKE);
-                float step = Math.max(1f, stroke / 6f);
-                for (float distance = stroke; distance > 0f; distance -= step) {
-                    int red = Math.round(255f * Math.min(1f, distance / stroke));
+                // Sample the wider glow at band centres, retaining classic masks byte for byte.
+                float step = wide ? stroke / Math.min(16, Math.max(1, Math.round(stroke))) : Math.max(1f, stroke / 6f);
+                float offset = wide ? step * 0.5f : 0f;
+                for (float distance = stroke; distance > offset; distance -= step) {
+                    float sample = distance - offset;
+                    int red = Math.round(255f * Math.min(1f, sample / stroke));
                     maskPaint.setColor(Color.argb(255, red, 0, 0));
                     maskPaint.setStrokeWidth(distance * 2f);
                     mask.drawPath(path, maskPaint);
@@ -1045,8 +1059,7 @@ final class ColorOsMaterialHooks {
             }
         }
         private void setNativeMask(RuntimeShader targetShader, Path path, Rect bounds, float stroke) {
-
-            if (renderedMask.matches(path, bounds.width(), bounds.height(), stroke)) return;
+            if (maskOwner == targetShader && renderedMask.matches(path, bounds.width(), bounds.height(), stroke)) return;
             shaderGeneration++;
             int bw = bounds.width(), bh = bounds.height();
             Bitmap bitmap = reusableMaskBitmap;
@@ -1059,8 +1072,9 @@ final class ColorOsMaterialHooks {
             } else {
                 bitmap.eraseColor(0);
             }
-            rasterizeMask(bitmap, mask, path, stroke);
+            rasterizeMask(mask, path, stroke, targetShader == soft);
             targetShader.setInputBuffer("uMask", new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            maskOwner = targetShader;
             renderedMask.remember(path, bw, bh, stroke);
         }
         public void setAlpha(int value) { if (alpha != value) { alpha = value; invalidateSelf(); } }

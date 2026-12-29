@@ -3272,6 +3272,8 @@ public final class XposedInit extends XposedModule {
                 ModuleSettings.TILE_BACKGROUND_SATURATION_DEFAULT,
                 ModuleSettings.TILE_BACKGROUND_SATURATION_MIN, ModuleSettings.TILE_BACKGROUND_SATURATION_MAX);
         notificationContourEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CONTOUR);
+        ContourInnerLight.setNotificationStyle(snapshot.get(ModuleSettings.NOTIFICATION_CONTOUR_STYLE,
+                ModuleSettings.CONTOUR_CLASSIC));
         colorOsContourEnabled = snapshot.enabled(ModuleSettings.TILES_CONTOUR);
         tileGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION);

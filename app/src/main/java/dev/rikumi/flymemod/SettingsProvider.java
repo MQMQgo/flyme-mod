@@ -134,6 +134,7 @@ public final class SettingsProvider extends ContentProvider {
         // Build column names and values together so removing an option cannot shift the others.
         java.util.Map<String, Integer> row = new java.util.LinkedHashMap<>();
         for (String key : SWITCH_KEYS) row.put(key, prefs.getBoolean(key, false) ? 1 : 0);
+        row.put(ModuleSettings.NOTIFICATION_CONTOUR_STYLE, ModuleSettings.notificationContourStyle(prefs));
         row.put(ModuleSettings.WHITE_ACTIVE, ModuleSettings.controlCenterStyle(prefs) != 0 ? 1 : 0);
         row.put(ModuleSettings.BLUR_RADIUS, prefs.getInt(ModuleSettings.BLUR_RADIUS, ModuleSettings.BLUR_DEFAULT));
         row.put(ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.clamp(prefs.getInt(

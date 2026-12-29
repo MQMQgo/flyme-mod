@@ -3,8 +3,8 @@ package dev.rikumi.flymemod;
 import android.graphics.RuntimeShader;
 
 /**
- * ColorOS 17 contour + inner-shadow parameter center.
- * Pixel-calibrated directly against ColorOS 17 (PKT110) dark-mode control center & notification
+ * Contour and inner light parameters. The classic style is calibrated against
+ * ColorOS 17 (PKT110) dark-mode control center & notification
  * luminance profiles:
  * - Top rim: ~4px crisp highlight (~+24/255 on dark tiles -> alpha ~0.115)
  * - Bottom rim: ~5px highlight (~+21/255 -> alpha ~0.115) + soft 20px bottom inner glow (~+17/255 -> ~0.08)
@@ -19,6 +19,7 @@ final class ContourInnerLight {
 
     private static volatile boolean controlCenterLiquidGlass;
     private static volatile boolean notificationLiquidGlass;
+    private static volatile boolean softNotifications;
 
     private ContourInnerLight() {}
 
@@ -28,6 +29,14 @@ final class ContourInnerLight {
 
     static void setNotificationLiquidGlass(boolean enabled) {
         notificationLiquidGlass = enabled;
+    }
+
+    static void setNotificationStyle(int style) {
+        softNotifications = style == ModuleSettings.CONTOUR_SOFT;
+    }
+
+    static boolean softForScene(int scene) {
+        return scene == SCENE_NOTIFICATION && softNotifications;
     }
 
     static boolean isLiquidGlassForScene(int scene) {
@@ -41,6 +50,17 @@ final class ContourInnerLight {
     static float cardMaskDepth(float density) {
         // Covers max(solid + fade) (~5.1 * unit ~= 1.75dp) with comfortable headroom.
         return Math.max(1f, density) * 2.2f;
+    }
+
+    static float softMaskDepth(float density) {
+        return Math.max(1f, density) * 7.2f;
+    }
+
+    static void configureSoft(RuntimeShader shader, float density, boolean night, boolean masked) {
+        // A narrow glint over a wider, translucent shoulder. Both end inside the card.
+        shader.setFloatUniform("u_light", Math.max(1f, density) * 1.75f, softMaskDepth(density),
+                night ? 0.17f : 0.22f, night ? 0.12f : 0.16f);
+        shader.setFloatUniform("u_masked", masked ? 1f : 0f);
     }
 
     static float unit(float density) {
