@@ -1,0 +1,17 @@
+<resources>
+    <color name="canvas">#0F1116</color>
+    <color name="surface">#1C1F26</color>
+    <color name="heading">#F2F6FF</color>
+    <color name="ink">#D5DEEF</color>
+    <color name="muted">#A6B4CA</color>
+
+    <color name="panel">#282D36</color>
+    <color name="primary">#91B6FF</color>
+    <color name="accent">#243958</color>
+    <color name="cta">#80ADFF</color>
+    <color name="on_cta">#0E2248</color>
+    <color name="good">#54D7AE</color>
+    <color name="warn">#FFBB71</color>
+
+    <color name="ripple">#40D5E5FF</color>
+</resources>

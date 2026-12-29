@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application' version '9.1.0'
+}
+
+// SystemUI protects its read-only diagnostic broadcast with Flyme Mod's signature.
+def credentials = file(System.getenv('ANDROID_SIGNING_PROPERTIES') ?: '../signing.properties')
+if (!credentials.isFile()) throw new GradleException('Use the personal Flyme Mod signing.properties')
+def key = new Properties()
+credentials.withInputStream { key.load(it) }
+def keystore = new File(key.storeFile)
+if (!keystore.isAbsolute()) keystore = new File(credentials.parentFile, key.storeFile)
+
+android {
+    namespace 'io.github.mqmqgo.notificationlab'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'io.github.mqmqgo.notificationlab'
+        minSdk 30
+        targetSdk 37
+        versionCode 1
+        versionName '1.0.0'
+    }
+    signingConfigs {
+        personal {
+            storeFile keystore
+            storePassword key.storePassword
+            keyAlias key.keyAlias
+            keyPassword key.keyPassword
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.personal }
+        release { signingConfig signingConfigs.personal }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { maxHeapSize = '1600m' }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
