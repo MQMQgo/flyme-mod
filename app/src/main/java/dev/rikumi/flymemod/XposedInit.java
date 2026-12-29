@@ -3275,6 +3275,8 @@ public final class XposedInit extends XposedModule {
         ContourInnerLight.setNotificationStyle(snapshot.get(ModuleSettings.NOTIFICATION_CONTOUR_STYLE,
                 ModuleSettings.CONTOUR_CLASSIC));
         colorOsContourEnabled = snapshot.enabled(ModuleSettings.TILES_CONTOUR);
+        ContourInnerLight.setControlCenterStyle(snapshot.get(ModuleSettings.TILES_CONTOUR_STYLE,
+                ModuleSettings.CONTOUR_CLASSIC));
         tileGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION);
         notificationGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
@@ -3391,6 +3393,7 @@ public final class XposedInit extends XposedModule {
         editAppIconNameEnabled = snapshot.enabled(ModuleSettings.EDIT_APP_ICON_NAME);
         launcherHideAppMenuEnabled = snapshot.enabled(ModuleSettings.LAUNCHER_HIDE_APP_MENU);
         fixIconPackPreview = snapshot.enabled(ModuleSettings.FIX_ICON_PACK_PREVIEW);
+        ContourInnerLight.setLauncherStyles(snapshot);
         iconContourEnabled = snapshot.enabled(ModuleSettings.ICON_CONTOUR);
         folderMenuAlignmentEnabled = snapshot.enabled(ModuleSettings.FOLDER_MENU_ALIGNMENT);
         widgetContourEnabled = snapshot.enabled(ModuleSettings.WIDGET_CONTOUR);

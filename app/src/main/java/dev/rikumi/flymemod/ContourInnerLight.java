@@ -14,12 +14,22 @@ final class ContourInnerLight {
     static final int SCENE_TILE = 0;
     static final int SCENE_SLIDER = 1;
     static final int SCENE_NOTIFICATION = 2;
+    // Folder backgrounds and edit controls follow the icon switch but use the card profile.
     static final int SCENE_LAUNCHER_CARD = 3;
     static final int SCENE_LAUNCHER_ICON = 4;
+    static final int SCENE_LAUNCHER_MENU = 5;
+    static final int SCENE_LAUNCHER_WIDGET = 6;
+
+    static final int MASK_NONE = 0;
+    static final int MASK_PATH = 1;
+    static final int MASK_SILHOUETTE = 2;
+    static final float SOFT_DEPTH_DP = 7.2f;
 
     private static volatile boolean controlCenterLiquidGlass;
     private static volatile boolean notificationLiquidGlass;
     private static volatile boolean softNotifications;
+    private static volatile boolean softControlCenter;
+    private static volatile boolean softIcons, softMenus, softWidgets;
 
     private ContourInnerLight() {}
 
@@ -35,8 +45,25 @@ final class ContourInnerLight {
         softNotifications = style == ModuleSettings.CONTOUR_SOFT;
     }
 
+    static void setControlCenterStyle(int style) {
+        softControlCenter = style == ModuleSettings.CONTOUR_SOFT;
+    }
+
+    static void setLauncherStyles(SettingsSnapshot settings) {
+        softIcons = settings.get(ModuleSettings.ICON_CONTOUR_STYLE, 0) == ModuleSettings.CONTOUR_SOFT;
+        softMenus = settings.get(ModuleSettings.MENU_CONTOUR_STYLE, 0) == ModuleSettings.CONTOUR_SOFT;
+        softWidgets = settings.get(ModuleSettings.WIDGET_CONTOUR_STYLE, 0) == ModuleSettings.CONTOUR_SOFT;
+    }
+
     static boolean softForScene(int scene) {
-        return scene == SCENE_NOTIFICATION && softNotifications;
+        return switch (scene) {
+            case SCENE_TILE, SCENE_SLIDER -> softControlCenter;
+            case SCENE_NOTIFICATION -> softNotifications;
+            case SCENE_LAUNCHER_ICON, SCENE_LAUNCHER_CARD -> softIcons;
+            case SCENE_LAUNCHER_MENU -> softMenus;
+            case SCENE_LAUNCHER_WIDGET -> softWidgets;
+            default -> false;
+        };
     }
 
     static boolean isLiquidGlassForScene(int scene) {
@@ -53,14 +80,14 @@ final class ContourInnerLight {
     }
 
     static float softMaskDepth(float density) {
-        return Math.max(1f, density) * 7.2f;
+        return Math.max(1f, density) * SOFT_DEPTH_DP;
     }
 
-    static void configureSoft(RuntimeShader shader, float density, boolean night, boolean masked) {
+    static void configureSoft(RuntimeShader shader, float density, boolean night, int maskMode) {
         // A narrow glint over a wider, translucent shoulder. Both end inside the card.
         shader.setFloatUniform("u_light", Math.max(1f, density) * 1.75f, softMaskDepth(density),
                 night ? 0.17f : 0.22f, night ? 0.12f : 0.16f);
-        shader.setFloatUniform("u_masked", masked ? 1f : 0f);
+        shader.setFloatUniform("u_masked", (float) maskMode);
     }
 
     static float unit(float density) {
@@ -90,7 +117,7 @@ final class ContourInnerLight {
                         night ? 0.125f : 0.24f, night ? 0.135f : 0.24f,
                         0.26f, 0.22f, 0.26f, 0.22f, 0.0f, 3.0f, 0.72f);
             }
-            case SCENE_LAUNCHER_CARD -> {
+            case SCENE_LAUNCHER_CARD, SCENE_LAUNCHER_MENU, SCENE_LAUNCHER_WIDGET -> {
                 packEdge(out, 1.2f * u, 3.2f * u, 1.3f * u, 3.6f * u,
                         night ? 0.12f : 0.22f, night ? 0.13f : 0.22f,
                         0.16f, 0.30f, 0.16f, 0.30f, 0.0f, 2.8f, 0.68f);
@@ -138,7 +165,7 @@ final class ContourInnerLight {
                         34.0f * u, 0.0f, 28.0f * u, 1.22f, 1.22f, 12.0f, 0.50f,
                         14.0f * u, 12.0f, 0.45f);
             }
-            case SCENE_LAUNCHER_CARD -> {
+            case SCENE_LAUNCHER_CARD, SCENE_LAUNCHER_MENU, SCENE_LAUNCHER_WIDGET -> {
                 packShadow(out,
                         night ? 0.065f : 0.10f, 0.0f, night ? 0.01f : 0.02f,
                         30.0f * u, 0.0f, 55.0f * u, 1.2f, 1.7f, 10.0f, 0.50f,

@@ -50,7 +50,8 @@ final class LauncherIconEditorContour {
 
     ImageView image(Context context) {
         ImageView host = new ImageView(context) {
-            Bitmap source, mask, shadow;
+            Bitmap source;
+            LauncherContourRenderer.IconLayers layers;
             int generation;
             float drawWidth, drawHeight;
             LauncherContourRenderer renderer;
@@ -73,21 +74,13 @@ final class LauncherIconEditorContour {
                         int[] pixels = new int[w*h];
                         readable.getPixels(pixels, 0, w, 0, 0, w, h);
                         float density = getResources().getDisplayMetrics().density;
-                        Bitmap nextMask = Bitmap.createBitmap(IconContourPixels.mask(pixels, w, h,
-                                2*density*w/bounds.width()), w, h, Bitmap.Config.ARGB_8888);
-                        for (int i=0;i<pixels.length;i++) pixels[i]=(pixels[i]>>>24)>=64?0xff000000:0;
-                        Bitmap nextShadow = Bitmap.createBitmap(IconInnerShadow.pixels(pixels, w, h,
-                                3*density*w/bounds.width()), w, h, Bitmap.Config.ARGB_8888);
                         if (readable != bitmap) readable.recycle();
-                        mask = nextMask; shadow = nextShadow;
+                        layers = new LauncherContourRenderer.IconLayers(pixels, w, h, density, bounds.width());
                         source = bitmap; generation = bitmap.getGenerationId();
                         drawWidth = bounds.width(); drawHeight = bounds.height();
                     }
                     if (renderer == null) renderer = new LauncherContourRenderer(this);
-                    Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                    paint.setAlpha(drawable.getAlpha());
-                    canvas.drawBitmap(shadow, null, bounds, paint);
-                    renderer.drawIcon(this, canvas, bounds, drawable.getAlpha()/255f, mask);
+                    renderer.drawIcon(getContext(), canvas, bounds, drawable.getAlpha() / 255f, layers);
                 } catch (Exception | LinkageError error) {
                     if (!failed) { failed = true; log.accept("Cannot render editor icon contour", error); }
                 } finally { canvas.restoreToCount(saved); }

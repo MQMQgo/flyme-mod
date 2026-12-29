@@ -25,8 +25,8 @@ public final class ModuleSettings {
     public static final int CONTOUR_CLASSIC = 0;
     public static final int CONTOUR_SOFT = 1;
 
-    public static int notificationContourStyle(SharedPreferences prefs) {
-        return prefs.getInt(NOTIFICATION_CONTOUR_STYLE, CONTOUR_CLASSIC) == CONTOUR_SOFT
+    public static int contourStyle(SharedPreferences prefs, String key) {
+        return prefs.getInt(key, CONTOUR_CLASSIC) == CONTOUR_SOFT
                 ? CONTOUR_SOFT : CONTOUR_CLASSIC;
     }
 
@@ -93,6 +93,7 @@ public final class ModuleSettings {
     public static final String COMBINED_PULL_ANIMATION = "combined_control_center_pull_animation";
     public static final String SCALE = "operation_area_scale";
     public static final String TILES_CONTOUR = "coloros_control_center_contour";
+    public static final String TILES_CONTOUR_STYLE = "control_center_contour_style";
     public static final String EXPERIMENTAL_LIQUID_GLASS = "experimental_liquid_glass";
     public static final String NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS = "notification_experimental_liquid_glass";
     public static final String TILE_GLASS_BLUR_DP = "tile_glass_blur_dp";
@@ -172,9 +173,12 @@ public final class ModuleSettings {
     public static final String FOLDER_PAGING = "folder_horizontal_paging";
     public static final String FIX_ICON_PACK_PREVIEW = "fix_icon_pack_preview";
     public static final String ICON_CONTOUR = "launcher_icon_contour";
+    public static final String ICON_CONTOUR_STYLE = "launcher_icon_contour_style";
     public static final String FOLDER_MENU_ALIGNMENT = "launcher_folder_menu_alignment";
     public static final String WIDGET_CONTOUR = "launcher_widget_contour";
+    public static final String WIDGET_CONTOUR_STYLE = "launcher_widget_contour_style";
     public static final String MENU_CONTOUR = "launcher_menu_contour";
+    public static final String MENU_CONTOUR_STYLE = "launcher_menu_contour_style";
     public static final String FOLDER_RESTORE_COLOR = "folder_restore_background_color";
     public static final String FOLDER_RADIUS_ENABLED = "folder_custom_radius_enabled";
     public static final String FOLDER_RADIUS = "folder_corner_radius_dp";

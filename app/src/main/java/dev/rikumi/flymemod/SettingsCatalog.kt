@@ -4,6 +4,17 @@ package dev.rikumi.flymemod
 private val FONT_WEIGHTS = listOf(0, 100, 200, 300, 400, 500, 600, 700, 800, 900)
 private val FONT_WEIGHT_NAMES = listOf("跟随系统", "极细（100）", "纤细（200）", "细体（300）", "常规（400）", "中等（500）", "半粗（600）", "粗体（700）", "特粗（800）", "超粗（900）")
 
+private fun contour(key: String, title: String, styleKey: String) = SwitchItem(
+    key, title, children = listOf(
+        SelectItem(styleKey, "轮廓光样式",
+            options = listOf("经典", "柔光玻璃"),
+            values = listOf(ModuleSettings.CONTOUR_CLASSIC, ModuleSettings.CONTOUR_SOFT),
+            subtitle = "经典突出上下亮边，柔光玻璃沿四周向内渐淡",
+            resolveInitialValue = { prefs, _ -> ModuleSettings.contourStyle(prefs, styleKey) },
+        ),
+    ),
+)
+
 private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int, refractionKey: String) = SwitchItem(
     key, "实验性液态玻璃",
     subtitle = "中央模糊与折射可分别调节，边缘保持折射",
@@ -20,9 +31,9 @@ private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int, refracti
 internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "desktop" to listOf(
         SettingsGroup("轮廓光", listOf(
-            SwitchItem(ModuleSettings.ICON_CONTOUR, "图标轮廓光"),
-            SwitchItem(ModuleSettings.MENU_CONTOUR, "长按菜单轮廓光"),
-            SwitchItem(ModuleSettings.WIDGET_CONTOUR, "小组件背景轮廓光"),
+            contour(ModuleSettings.ICON_CONTOUR, "图标轮廓光", ModuleSettings.ICON_CONTOUR_STYLE),
+            contour(ModuleSettings.MENU_CONTOUR, "长按菜单轮廓光", ModuleSettings.MENU_CONTOUR_STYLE),
+            contour(ModuleSettings.WIDGET_CONTOUR, "小组件背景轮廓光", ModuleSettings.WIDGET_CONTOUR_STYLE),
         )),
         SettingsGroup("桌面图标设置", listOf(
             SwitchItem(ModuleSettings.LAUNCHER_EXTRA_ROW, "桌面图标增加一行",
@@ -67,7 +78,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     ),
     "quick_settings" to listOf(
         SettingsGroup("轮廓光", listOf(
-            SwitchItem(ModuleSettings.TILES_CONTOUR, "磁贴轮廓光"),
+            contour(ModuleSettings.TILES_CONTOUR, "磁贴轮廓光", ModuleSettings.TILES_CONTOUR_STYLE),
             liquidGlass(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION),
         )),
@@ -220,14 +231,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     ),
     "notification" to listOf(
         SettingsGroup("轮廓光", listOf(
-            SwitchItem(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光", children = listOf(
-                SelectItem(ModuleSettings.NOTIFICATION_CONTOUR_STYLE, "轮廓光样式",
-                    options = listOf("经典", "柔光玻璃"),
-                    values = listOf(ModuleSettings.CONTOUR_CLASSIC, ModuleSettings.CONTOUR_SOFT),
-                    subtitle = "经典突出上下亮边，柔光玻璃沿四周向内渐淡",
-                    resolveInitialValue = { prefs, _ -> ModuleSettings.notificationContourStyle(prefs) },
-                ),
-            )),
+            contour(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光", ModuleSettings.NOTIFICATION_CONTOUR_STYLE),
             liquidGlass(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP,
                 ModuleSettings.NOTIFICATION_GLASS_REFRACTION),

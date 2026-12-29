@@ -41,7 +41,6 @@ final class LauncherContourHooks {
     private final Map<View, MenuContour> menus = new WeakHashMap<>();
     private final Set<View> hosts = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<View> errors = Collections.newSetFromMap(new WeakHashMap<>());
-    private final Paint iconShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect scratchRect = new Rect();
     private final RectF scratchRectF = new RectF();
     private final Matrix scratchTransform = new Matrix();
@@ -105,7 +104,8 @@ final class LauncherContourHooks {
                         radiusDp.getAsInt(), density(host), r.width(), r.height()) : folderRadius.getFloat(preview);
                 Object blur = folderBlur.get(preview);
                 scratchRectF.set(r);
-                drawSurface(host, (Canvas) chain.getArg(0), scratchRectF, radius, alpha(blur), blur);
+                drawSurface(host, (Canvas) chain.getArg(0), scratchRectF, radius, alpha(blur), blur,
+                        ContourInnerLight.SCENE_LAUNCHER_CARD);
             } catch (Exception | LinkageError e) { report(host, e); }
             return result;
         }, Canvas.class);
@@ -124,7 +124,8 @@ final class LauncherContourHooks {
                         scratchRect.inset(x+(int)(host.getPaddingLeft()*scale), y+(int)(host.getPaddingTop()*scale),
                                 x+(int)(host.getPaddingRight()*scale), y+(int)(host.getPaddingBottom()*scale));
                         scratchRectF.set(scratchRect);
-                        drawSurface(host, canvas, scratchRectF, widgetRadius.getFloat(host), alpha(blur), blur);
+                        drawSurface(host, canvas, scratchRectF, widgetRadius.getFloat(host), alpha(blur), blur,
+                                ContourInnerLight.SCENE_LAUNCHER_WIDGET);
                     }
                 } else drawWidgetMask(host, canvas);
             } catch (Exception | LinkageError e) { report(host, e); }
@@ -218,10 +219,9 @@ final class LauncherContourHooks {
 
                 Path path = (Path) dragMask.get(host);
                 if (path == null || path.isEmpty() || host.getWidth() <= 0 || host.getHeight() <= 0) return result;
-                LauncherContourRenderer renderer = renderer(host);
-                Bitmap mask = renderer.pathMask(host, path, host.getWidth(), host.getHeight());
-
-                renderer.drawIconContour(host, canvas, new RectF(0, 0, host.getWidth(), host.getHeight()), 1f, mask);
+                scratchRectF.set(0, 0, host.getWidth(), host.getHeight());
+                renderer(host).drawSurface(host, canvas, scratchRectF, 0f, 1f, path,
+                        ContourInnerLight.SCENE_LAUNCHER_ICON);
             } catch (Exception | LinkageError error) { report(host, error); }
             return result;
         }, Canvas.class);
@@ -282,11 +282,18 @@ final class LauncherContourHooks {
     }
 
     void refresh() {
-        masks.clear(); nextMaskScan.clear(); iconMasks.clear();
+        // Style changes reuse the same silhouettes. Layout and RemoteViews updates invalidate widgets.
+        if (!widget.getAsBoolean()) {
+            masks.clear();
+            nextMaskScan.clear();
+        }
+        if (!icon.getAsBoolean()) iconMasks.clear();
         for (View view : new ArrayList<>(hosts)) if (view != null) {
             if (arrow.getDeclaringClass().isInstance(view)) {
                 try {
                     suppressArrow(view, false);
+                    MenuContour overlay = menus.get(view);
+                    if (overlay != null) overlay.invalidateSelf();
                     if (menuPillHooks != null) menuPillHooks.syncPopup(view);
                     if (view.isAttachedToWindow()) reorient.invoke(view);
                 }
@@ -326,10 +333,11 @@ final class LauncherContourHooks {
     private static final class SmoothShape {
         int width, height; float radius, smoothness; Path path;
     }
-    private void drawSurface(View host, Canvas canvas, RectF bounds, float radius, float alpha, Object blur) throws Exception {
+    private void drawSurface(View host, Canvas canvas, RectF bounds, float radius, float alpha, Object blur,
+                             int scene) throws Exception {
         if (bounds.isEmpty() || alpha <= 0) return;
         LauncherContourRenderer renderer = renderer(host);
-        Bitmap mask = null;
+        Path path = null;
         float smoothness = blur == null ? 0 : blurSmoothness.getFloat(blur);
         if (smoothness > 0) {
             SmoothShape shape = smoothShapes.computeIfAbsent(host, key -> new SmoothShape());
@@ -339,9 +347,9 @@ final class LauncherContourHooks {
                 shape.path = (Path) generatePath.invoke(null, 0f, 0f, (float)width, (float)height, smoothness, radius, false);
                 shape.width = width; shape.height = height; shape.radius = radius; shape.smoothness = smoothness;
             }
-            mask = renderer.pathMask(host, shape.path, width, height);
+            path = shape.path;
         }
-        renderer.draw(host, canvas, bounds, radius, alpha, mask);
+        renderer.drawSurface(host, canvas, bounds, radius, alpha, path, scene);
     }
 
     private final class MenuContour extends Drawable {
@@ -386,18 +394,19 @@ final class LauncherContourHooks {
         } catch (ReflectiveOperationException | RuntimeException error) { report(popup, error); }
     }
     private static final class IconMask {
-        final Bitmap source, mask, shadow;
+        final Bitmap source;
+        final LauncherContourRenderer.IconLayers layers;
         final int generation, width, height;
         final float density;
-        IconMask(Bitmap source, Bitmap mask, Bitmap shadow, Rect bounds, float density) {
-            this.source=source; this.mask=mask; this.shadow=shadow; generation=source.getGenerationId();
+        IconMask(Bitmap source, LauncherContourRenderer.IconLayers layers, Rect bounds, float density) {
+            this.source = source; this.layers = layers; generation = source.getGenerationId();
             width=bounds.width(); height=bounds.height(); this.density=density;
         }
     }
     private void drawIcon(View host, Drawable drawable, Canvas canvas) throws Exception {
         Bitmap source = (Bitmap) iconPixels.get(iconInfo.get(drawable));
         Rect bounds = drawable.getBounds();
-        if (source == null || source.isRecycled() || bounds.isEmpty()) return;
+        if (source == null || source.isRecycled() || bounds.isEmpty() || !canvas.isHardwareAccelerated()) return;
         IconMask cache = iconMasks.get(drawable);
         float density = density(host);
         if (cache == null || cache.source != source || cache.generation != source.getGenerationId()
@@ -407,21 +416,15 @@ final class LauncherContourHooks {
             int w=readable.getWidth(), h=readable.getHeight();
             int[] pixels=new int[w*h]; readable.getPixels(pixels,0,w,0,0,w,h);
             if (readable != source) readable.recycle();
-            Bitmap mask=Bitmap.createBitmap(IconContourPixels.mask(pixels,w,h,2f*density*w/bounds.width()),
-                    w,h,Bitmap.Config.ARGB_8888);
-            // Exclude the weak bitmap shadow from the inner shadow silhouette.
-            for (int i=0;i<pixels.length;i++) pixels[i]=(pixels[i]>>>24)>=64 ? 0xff000000 : 0;
-            Bitmap shadow=Bitmap.createBitmap(IconInnerShadow.pixels(pixels,w,h,3f*density*w/bounds.width()),
-                    w,h,Bitmap.Config.ARGB_8888);
-            cache = new IconMask(source,mask,shadow,bounds,density); iconMasks.put(drawable,cache);
+            var layers = new LauncherContourRenderer.IconLayers(pixels, w, h, density, bounds.width());
+            cache = new IconMask(source, layers, bounds, density);
+            iconMasks.put(drawable, cache);
         }
         int save=canvas.save(); float scale=iconScale.getFloat(drawable);
         canvas.scale(scale,scale,bounds.exactCenterX(),bounds.exactCenterY());
         try {
-            iconShadowPaint.setAlpha(drawable.getAlpha());
-            canvas.drawBitmap(cache.shadow,null,bounds,iconShadowPaint);
             scratchRectF.set(bounds);
-            renderer(host).drawIcon(host,canvas,scratchRectF,drawable.getAlpha()/255f,cache.mask);
+            renderer(host).drawIcon(host.getContext(), canvas, scratchRectF, drawable.getAlpha() / 255f, cache.layers);
         } finally { canvas.restoreToCount(save); }
     }
 
@@ -429,9 +432,11 @@ final class LauncherContourHooks {
         final WeakReference<View> target;
         final Drawable background;
         final int width, height;
+        final float density;
         final Bitmap edge;
         WidgetMask(View view, Bitmap edge) {
             target = new WeakReference<>(view); background = surface(view);
+            density = density(view);
             width = view.getWidth(); height = view.getHeight(); this.edge = edge;
         }
     }
@@ -442,7 +447,7 @@ final class LauncherContourHooks {
             masks.remove(host);
         }
         View target = mask == null ? null : mask.target.get();
-        if (target == null || surface(target) != mask.background
+        if (target == null || surface(target) != mask.background || density(target) != mask.density
                 || target.getWidth() != mask.width || target.getHeight() != mask.height) {
             List<View> candidates = new ArrayList<>(); collect(host, candidates);
             candidates.sort((a, b) -> Long.compare((long)b.getWidth()*b.getHeight(), (long)a.getWidth()*a.getHeight()));
@@ -479,7 +484,7 @@ final class LauncherContourHooks {
             }
             canvas.concat(scratchTransform);
             scratchRectF.set(0, 0, mask.width, mask.height);
-            renderer(host).draw(host, canvas, scratchRectF, 0f, alpha, mask.edge);
+            renderer(host).drawWidgetMask(host, canvas, scratchRectF, alpha, mask.edge);
         } finally { canvas.restoreToCount(save); }
     }
     private static void collect(View v, List<View> candidates) {
@@ -512,42 +517,7 @@ final class LauncherContourHooks {
         for (int pixel : pixels) if ((pixel >>> 24) >= 8) filled++;
         // Both opaque and translucent backgrounds qualify; sparse glyphs do not.
         if (filled < pixels.length*.5) return null;
-        // Only encode inward distance and shape coverage. The existing native-path shader supplies all lighting.
-        return distanceMask(pixels, w, h, 2f*density(view)*scale);
-    }
-    static Bitmap distanceMask(int[] pixels, int w, int h, float stroke) {
-
-        float saturatedDistance = stroke + .5f;
-        float[] distance = new float[pixels.length];
-        for (int y=0; y<h; y++) for (int x=0; x<w; x++) {
-            int i=y*w+x;
-            distance[i] = (pixels[i]>>>24)<8 ? 0 : Math.min(saturatedDistance, Math.min(Math.min(x+1,w-x),Math.min(y+1,h-y)));
-        }
-        for (int y=0; y<h; y++) for (int x=0; x<w; x++) {
-            int i=y*w+x; float d=distance[i];
-            if (x>0) d=Math.min(d,distance[i-1]+1);
-            if (y>0) {
-                d=Math.min(d,distance[i-w]+1);
-                if (x>0) d=Math.min(d,distance[i-w-1]+1.41421356f);
-                if (x+1<w) d=Math.min(d,distance[i-w+1]+1.41421356f);
-            }
-            distance[i]=d;
-        }
-        for (int y=h-1; y>=0; y--) for (int x=w-1; x>=0; x--) {
-            int i=y*w+x; float d=distance[i];
-            if (x+1<w) d=Math.min(d,distance[i+1]+1);
-            if (y+1<h) {
-                d=Math.min(d,distance[i+w]+1);
-                if (x>0) d=Math.min(d,distance[i+w-1]+1.41421356f);
-                if (x+1<w) d=Math.min(d,distance[i+w+1]+1.41421356f);
-            }
-            distance[i]=d;
-        }
-        int[] mask = new int[pixels.length];
-        for (int i=0; i<mask.length; i++) if ((pixels[i]>>>24)>=8) {
-            int red = Math.round(255f*Math.min(1f,Math.max(0f,distance[i]-.5f)/stroke));
-            mask[i] = 0xFF000000 | (red<<16);
-        }
-        return Bitmap.createBitmap(mask, w, h, Bitmap.Config.ARGB_8888);
+        return Bitmap.createBitmap(IconContourPixels.widgetMask(pixels, w, h, 2f * density(view) * scale),
+                w, h, Bitmap.Config.ARGB_8888);
     }
 }

@@ -37,8 +37,10 @@ final class ColorOsMaterialHooks {
     private final ClassLoader loader;
     private final MediaSwipeCornerHooks mediaSwipeCorners;
     private final Map<String, String> sources = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Map<String, BitmapShader> sharedTileMasks = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, BitmapShader> eldest) { return size() > 16; }
+    private record TileMaskKey(int width, int height, float radius, float smoothness, float stroke, boolean soft) {}
+    private record TileMask(ContourMaskCache shape, BitmapShader input) {}
+    private final Map<TileMaskKey, TileMask> sharedTileMasks = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<TileMaskKey, TileMask> eldest) { return size() > 16; }
     };
     private final java.util.concurrent.atomic.AtomicBoolean assetsPrewarmed = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile Context assets;
@@ -727,7 +729,6 @@ final class ColorOsMaterialHooks {
         ViewOutlineProvider maskProvider;
         int maskWidth, maskHeight;
         float maskRadius = -1, maskStroke;
-        boolean maskSmooth;
         Path maskSource;
         int maskGeneration;
         float maskSmoothness;
@@ -770,6 +771,10 @@ final class ColorOsMaterialHooks {
         private RuntimeShader nativeCurveShader(View view) throws Exception {
             if (nativeCurve == null) nativeCurve = new RuntimeShader(source(view, "contour_native_path"));
             return nativeCurve;
+        }
+        private RuntimeShader softShader(View view) throws Exception {
+            if (soft == null) soft = new RuntimeShader(source(view, "contour_soft"));
+            return soft;
         }
         @Override public void onViewAttachedToWindow(View view) { }
         @Override public void onViewDetachedFromWindow(View view) { renderCache.clear(); }
@@ -834,20 +839,16 @@ final class ColorOsMaterialHooks {
                     path = null;
                 }
 
-                RuntimeShader shader;
-                if (useSoft) {
-                    if (soft == null) soft = new RuntimeShader(source(view, "contour_soft"));
-                    shader = soft;
-                } else if (path != null) shader = nativeCurveShader(view);
-                else if (corners != null) shader = notificationRoundShader(view);
-                else if (!notificationScene && (isBrightnessSlider || smoothDrawableClass.isInstance(surface))) {
-                    shader = updateNativeMask(view, bounds, radius, surface, isBrightnessSlider, animating)
-                            ? nativeCurveShader(view) : roundShader(view);
-                } else shader = roundShader(view);
+                boolean masked = path != null;
+                if (!notificationScene && (isBrightnessSlider || smoothDrawableClass.isInstance(surface))) {
+                    masked = updateNativeMask(view, bounds, radius, surface, animating, depth, useSoft);
+                }
+                RuntimeShader shader = useSoft ? softShader(view)
+                        : masked ? nativeCurveShader(view)
+                        : corners != null ? notificationRoundShader(view) : roundShader(view);
                 if (path != null) setNativeMask(shader, path, bounds, depth);
                 boolean dark = night(view);
                 boolean liquid = ContourInnerLight.isLiquidGlassForScene(scene);
-                boolean masked = path != null;
                 boolean cornersChanged = corners == null ? !Float.isNaN(configuredCorners[0])
                         : configuredCorners[0] != corners[0] || configuredCorners[1] != corners[2]
                         || configuredCorners[2] != corners[4] || configuredCorners[3] != corners[6];
@@ -864,7 +865,8 @@ final class ColorOsMaterialHooks {
                         if (useSoft) shader.setFloatUniform("u_notificationCorners", radius, radius, radius, radius);
                     }
                     if (useSoft) {
-                        ContourInnerLight.configureSoft(shader, density, dark, masked);
+                        ContourInnerLight.configureSoft(shader, density, dark,
+                                masked ? ContourInnerLight.MASK_PATH : ContourInnerLight.MASK_NONE);
                     } else {
                         shader.setFloatUniform("u_fadeDistance", 0f);
                         shader.setFloatUniform("u_corner", radius);
@@ -961,102 +963,85 @@ final class ColorOsMaterialHooks {
                 visibleBounds.right=Math.min(visibleBounds.right,(int)Math.floor(right - offsetX));
             }
         }
-        private boolean updateNativeMask(View view, Rect bounds, float radius, Drawable surface, boolean slider, boolean animating)
-                throws ReflectiveOperationException {
-            float stroke = ContourInnerLight.cardMaskDepth(view.getResources().getDisplayMetrics().density);
-            boolean natural = true;
-            ViewOutlineProvider provider = slider ? view.getOutlineProvider() : null;
+        private boolean updateNativeMask(View view, Rect bounds, float radius, Drawable surface,
+                                         boolean animating, float stroke, boolean useSoft) throws Exception {
+            ViewOutlineProvider provider = isBrightnessSlider ? view.getOutlineProvider() : null;
             Path nativePath = null;
             float smoothness = .2f;
-            if (!slider && surface != null) {
+            if (!isBrightnessSlider) {
                 smoothness = ((Number) field(surface, "smoothness")).floatValue();
-                if (field(surface, "path") instanceof Path path) nativePath = path;
+                if (field(surface, "path") instanceof Path path && !path.isEmpty()) nativePath = path;
             }
-            if (maskWidth == bounds.width() && maskHeight == bounds.height() && maskRadius == radius
-                    && maskStroke == stroke && maskSmooth == natural && maskSource == nativePath
-                    && maskGeneration == (nativePath == null ? 0 : nativePath.getGenerationId())
+            int generation = nativePath == null ? 0 : nativePath.getGenerationId();
+            if (maskOwner != null && maskOwner == (useSoft ? soft : nativeCurve)
+                    && maskWidth == bounds.width() && maskHeight == bounds.height() && maskRadius == radius
+                    && maskStroke == stroke && maskSource == nativePath && maskGeneration == generation
                     && maskSmoothness == smoothness && maskProvider == provider) return true;
-            // Share immutable rasterized masks across identical standard tiles to avoid 20x CPU rasterization on first shade open.
-            if (!slider && !isNotificationBg && mediaGeometry == null) {
-                String maskKey = bounds.width() + "x" + bounds.height() + ":" + Float.floatToIntBits(radius)
-                        + ":" + Float.floatToIntBits(smoothness) + ":" + Float.floatToIntBits(stroke);
-                BitmapShader shared;
-                synchronized (sharedTileMasks) { shared = sharedTileMasks.get(maskKey); }
-                if (shared == null) {
-                    if (animating) {
-                        ShadeMotionBudget.markDeferred();
-                        return false;
-                    }
-                    Path path = nativePath != null && !nativePath.isEmpty() ? new Path(nativePath)
-                            : (Path) generatePath.invoke(null, 0f, 0f, (float) bounds.width(),
-                            (float) bounds.height(), smoothness, radius, false);
-                    Bitmap bitmap = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888);
-                    rasterizeMask(new Canvas(bitmap), path, stroke, false);
-                    shared = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                    synchronized (sharedTileMasks) { sharedTileMasks.put(maskKey, shared); }
+
+            if (isBrightnessSlider) {
+                if (provider == null) return false;
+                if (animating) {
+                    ShadeMotionBudget.markDeferred();
+                    return false;
                 }
-                try {
-                    nativeCurveShader(view).setInputBuffer("uMask", shared);
-                    shaderGeneration++;
-                } catch (Exception e) { throw new RuntimeException(e); }
-                maskWidth = bounds.width(); maskHeight = bounds.height(); maskRadius = radius;
-                maskStroke = stroke; maskSmooth = natural;
-                maskSource = nativePath; maskSmoothness = smoothness; maskProvider = provider;
-                maskGeneration = nativePath == null ? 0 : nativePath.getGenerationId();
-                return true;
+                Path path = sliderOutline(view, provider);
+                if (path == null) return false;
+                setNativeMask(useSoft ? softShader(view) : nativeCurveShader(view), path, bounds, stroke);
+            } else {
+                TileMaskKey key = new TileMaskKey(bounds.width(), bounds.height(), radius, smoothness, stroke, useSoft);
+                BitmapShader input = tileMask(key, nativePath, animating);
+                if (input == null) return false;
+                RuntimeShader target = useSoft ? softShader(view) : nativeCurveShader(view);
+                target.setInputBuffer("uMask", input);
+                maskOwner = target;
+                shaderGeneration++;
+            }
+            maskWidth = bounds.width(); maskHeight = bounds.height(); maskRadius = radius;
+            maskStroke = stroke; maskSmoothness = smoothness; maskProvider = provider;
+            maskSource = nativePath; maskGeneration = generation;
+            return true;
+        }
+
+        private BitmapShader tileMask(TileMaskKey key, Path nativePath, boolean animating) throws Exception {
+            // Same-sized tiles can have different insets or split corners. Only share identical paths.
+            synchronized (sharedTileMasks) {
+                TileMask cached = sharedTileMasks.get(key);
+                if (cached != null && (nativePath == null ? cached.shape == null
+                        : cached.shape != null && cached.shape.matches(nativePath, key.width, key.height, key.stroke))) {
+                    return cached.input;
+                }
             }
             if (animating) {
                 ShadeMotionBudget.markDeferred();
-                return false;
+                return null;
             }
-            Path path;
-            if (slider) {
-
-                if (provider == null) return false;
-                Outline outline = new Outline();
-                provider.getOutline(view, outline);
-                Rect rect = new Rect();
-                if (outline.getRect(rect)) {
-                    path = new Path();
-                    float outlineRadius = Math.max(0f, outline.getRadius());
-                    path.addRoundRect(rect.left, rect.top, rect.right, rect.bottom,
-                            outlineRadius, outlineRadius, Path.Direction.CW);
-                } else if (outlinePath.get(outline) instanceof Path actual && !actual.isEmpty()) {
-                    path = new Path(actual);
-                } else return false;
-            } else if (nativePath != null && !nativePath.isEmpty()) path = new Path(nativePath);
-            else path = (Path) generatePath.invoke(null, 0f, 0f, (float) bounds.width(),
-                    (float) bounds.height(), smoothness, radius, false);
-            // Copy the native outline into a local mask; no compositor or background rendering is changed.
-            try { setNativeMask(nativeCurveShader(view), path, bounds, stroke); }
-            catch (Exception e) { throw new RuntimeException(e); }
-            maskWidth = bounds.width(); maskHeight = bounds.height(); maskRadius = radius;
-            maskStroke = stroke; maskSmooth = natural;
-            maskSource = nativePath; maskSmoothness = smoothness; maskProvider = provider;
-            maskGeneration = nativePath == null ? 0 : nativePath.getGenerationId();
-            return true;
+            Path path = nativePath;
+            ContourMaskCache shape = null;
+            if (path == null) {
+                path = (Path) generatePath.invoke(null, 0f, 0f, (float) key.width,
+                        (float) key.height, key.smoothness, key.radius, false);
+            } else {
+                shape = new ContourMaskCache();
+                shape.remember(path, key.width, key.height, key.stroke);
+            }
+            Bitmap bitmap = Bitmap.createBitmap(key.width, key.height, Bitmap.Config.ARGB_8888);
+            ContourMaskCache.rasterize(new Canvas(bitmap), path, maskPaint, key.stroke, key.soft);
+            BitmapShader input = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            synchronized (sharedTileMasks) { sharedTileMasks.put(key, new TileMask(shape, input)); }
+            return input;
         }
-        private void rasterizeMask(Canvas mask, Path path, float stroke, boolean wide) {
-            int saved = mask.save();
-            try {
-                mask.clipPath(path);
-                maskPaint.setStyle(Paint.Style.FILL);
-                maskPaint.setColor(Color.RED);
-                mask.drawPath(path, maskPaint);
-                maskPaint.setStyle(Paint.Style.STROKE);
-                // Sample the wider glow at band centres, retaining classic masks byte for byte.
-                float step = wide ? stroke / Math.min(16, Math.max(1, Math.round(stroke))) : Math.max(1f, stroke / 6f);
-                float offset = wide ? step * 0.5f : 0f;
-                for (float distance = stroke; distance > offset; distance -= step) {
-                    float sample = distance - offset;
-                    int red = Math.round(255f * Math.min(1f, sample / stroke));
-                    maskPaint.setColor(Color.argb(255, red, 0, 0));
-                    maskPaint.setStrokeWidth(distance * 2f);
-                    mask.drawPath(path, maskPaint);
-                }
-            } finally {
-                mask.restoreToCount(saved);
+
+        private Path sliderOutline(View view, ViewOutlineProvider provider) throws IllegalAccessException {
+            Outline outline = new Outline();
+            provider.getOutline(view, outline);
+            Rect rect = new Rect();
+            if (outline.getRect(rect)) {
+                Path path = new Path();
+                float radius = Math.max(0f, outline.getRadius());
+                path.addRoundRect(rect.left, rect.top, rect.right, rect.bottom, radius, radius, Path.Direction.CW);
+                return path;
             }
+            return outlinePath.get(outline) instanceof Path path && !path.isEmpty() ? new Path(path) : null;
         }
         private void setNativeMask(RuntimeShader targetShader, Path path, Rect bounds, float stroke) {
             if (maskOwner == targetShader && renderedMask.matches(path, bounds.width(), bounds.height(), stroke)) return;
@@ -1072,7 +1057,7 @@ final class ColorOsMaterialHooks {
             } else {
                 bitmap.eraseColor(0);
             }
-            rasterizeMask(mask, path, stroke, targetShader == soft);
+            ContourMaskCache.rasterize(mask, path, maskPaint, stroke, targetShader == soft);
             targetShader.setInputBuffer("uMask", new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             maskOwner = targetShader;
             renderedMask.remember(path, bw, bh, stroke);

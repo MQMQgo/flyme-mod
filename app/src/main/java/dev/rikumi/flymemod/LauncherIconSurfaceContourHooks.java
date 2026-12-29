@@ -16,7 +16,7 @@ final class LauncherIconSurfaceContourHooks {
     private final BooleanSupplier enabled;
     private final BiConsumer<String,Throwable> log;
     private final Map<Object,Drawable> sources=Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<Object,Boolean> renderedEnabled=Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<Object,Integer> renderedStyles=Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<Object,Frame> frames=Collections.synchronizedMap(new WeakHashMap<>());
     private final Set<Object> errors=Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
@@ -32,6 +32,12 @@ final class LauncherIconSurfaceContourHooks {
 
     private Field field(String name) throws NoSuchFieldException {
         Field result=type.getDeclaredField(name); result.setAccessible(true); return result;
+    }
+
+    private int currentStyle() {
+        if (!enabled.getAsBoolean()) return -1;
+        return ContourInnerLight.softForScene(ContourInnerLight.SCENE_LAUNCHER_ICON)
+                ? ModuleSettings.CONTOUR_SOFT : ModuleSettings.CONTOUR_CLASSIC;
     }
 
     void install(HookInstaller installer,Consumer<Method> deoptimize) throws ReflectiveOperationException {
@@ -55,8 +61,11 @@ final class LauncherIconSurfaceContourHooks {
             Object result=chain.proceed(); Object owner=chain.getThisObject();
             try {
                 Context ctx=(Context)context.get(owner); settings.accept(ctx);
-                renderedEnabled.put(owner,enabled.getAsBoolean());
-                if(!enabled.getAsBoolean())return result;
+                int style = currentStyle();
+                if (style < 0) {
+                    renderedStyles.put(owner, style);
+                    return result;
+                }
                 Canvas canvas=(Canvas)chain.getArg(0);
                 // Surface rendering is hardware-backed; keep native software fallback usable.
                 if(!canvas.isHardwareAccelerated())return result;
@@ -67,8 +76,8 @@ final class LauncherIconSurfaceContourHooks {
                     frame=createFrame(ctx,source,(Point)size.get(owner)); frames.put(owner,frame);
                 }
                 synchronized(frame) {
-                    canvas.drawBitmap(frame.shadow,null,frame.bounds,frame.paint);
-                    frame.renderer.drawIcon(ctx,canvas,frame.bounds,1,frame.mask);
+                    frame.renderer.drawIcon(ctx, canvas, frame.bounds, 1f, frame.layers);
+                    renderedStyles.put(owner, style);
                 }
             } catch(Exception | LinkageError error) {
                 if(errors.add(owner))log.accept("Cannot render animated launcher icon contour",error);
@@ -88,8 +97,8 @@ final class LauncherIconSurfaceContourHooks {
             Object result=chain.proceed();Object owner=chain.getThisObject(),drawable=delegateIcon.get(owner);
             if(drawable!=null) {
                 settings.accept((Context)context.get(drawable));
-                Boolean previous=renderedEnabled.get(drawable);
-                if(previous!=null && previous!=enabled.getAsBoolean())drawFrame.invoke(owner);
+                Integer previous = renderedStyles.get(drawable);
+                if (previous != null && previous != currentStyle()) drawFrame.invoke(owner);
             }
             return result;
         },type.getClassLoader().loadClass("com.meizu.flyme.launcher.view.FlymeFloatingIconView"));
@@ -130,19 +139,10 @@ final class LauncherIconSurfaceContourHooks {
         }
         int[] pixels=new int[width*height];bitmap.getPixels(pixels,0,width,0,0,width,height);bitmap.recycle();
         float density=context.getResources().getDisplayMetrics().density;
-        Bitmap mask=Bitmap.createBitmap(IconContourPixels.mask(pixels,width,height,2*density),width,height,Bitmap.Config.ARGB_8888);
-        for(int i=0;i<pixels.length;i++)pixels[i]=(pixels[i]>>>24)>=64?0xff000000:0;
-        Bitmap shadow=Bitmap.createBitmap(IconInnerShadow.pixels(pixels,width,height,3*density),width,height,Bitmap.Config.ARGB_8888);
-        return new Frame(new LauncherContourRenderer(context),mask,shadow,new RectF(0,0,width,height));
+        var layers = new LauncherContourRenderer.IconLayers(pixels, width, height, density, width);
+        return new Frame(new LauncherContourRenderer(context), layers, new RectF(0, 0, width, height));
     }
 
-    private static final class Frame {
-        final LauncherContourRenderer renderer;
-        final Bitmap mask,shadow;
-        final RectF bounds;
-        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        Frame(LauncherContourRenderer renderer,Bitmap mask,Bitmap shadow,RectF bounds) {
-            this.renderer=renderer;this.mask=mask;this.shadow=shadow;this.bounds=bounds;
-        }
-    }
+    private record Frame(LauncherContourRenderer renderer, LauncherContourRenderer.IconLayers layers,
+                         RectF bounds) {}
 }

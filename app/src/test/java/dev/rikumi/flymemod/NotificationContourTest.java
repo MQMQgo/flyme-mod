@@ -103,7 +103,8 @@ public class NotificationContourTest {
     private static Bitmap draw(RuntimeShader shader, int height, boolean night, boolean masked, float... radii) {
         shader.setFloatUniform("u_size", 512, height);
         shader.setFloatUniform("u_notificationCorners", radii);
-        ContourInnerLight.configureSoft(shader, 1.5f, night, masked);
+        ContourInnerLight.configureSoft(shader, 1.5f, night,
+                masked ? ContourInnerLight.MASK_PATH : ContourInnerLight.MASK_NONE);
         Bitmap result = Bitmap.createBitmap(512, height, Bitmap.Config.ARGB_8888);
         Paint paint = new Paint();
         paint.setShader(shader);

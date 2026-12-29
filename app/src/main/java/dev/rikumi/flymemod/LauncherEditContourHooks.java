@@ -82,7 +82,8 @@ final class LauncherEditContourHooks {
         Entry entry=entries.get(host);if(entry==null || !enabled.getAsBoolean() || !canvas.isHardwareAccelerated())return;
         try {
             if(entry.renderer==null)entry.renderer=new LauncherContourRenderer(host);
-            entry.renderer.draw(host,canvas,new RectF(entry.bounds),radius(host,entry),1,null);
+            entry.renderer.drawSurface(host, canvas, new RectF(entry.bounds), radius(host, entry), 1f, null,
+                    ContourInnerLight.SCENE_LAUNCHER_CARD);
         } catch(Exception | LinkageError error){report(host,entry,error);}
     }
     private void report(View host,Entry entry,Throwable error) {

@@ -31,7 +31,6 @@ final class LauncherPreviewContourHooks {
     private final Set<Drawable> panelDrawables=Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<View> hosts=Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<View> errors=Collections.newSetFromMap(new WeakHashMap<>());
-    private final Paint shadowPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final RectF drawBounds=new RectF();
     private int selectorPreviewId=Integer.MIN_VALUE;
     private ContentObserver observer;
@@ -197,19 +196,15 @@ final class LauncherPreviewContourHooks {
                 int w=readable.getWidth(),h=readable.getHeight();int[] pixels=new int[w*h];
                 readable.getPixels(pixels,0,w,0,0,w,h);
                 float density=host.getResources().getDisplayMetrics().density;
-                Bitmap mask=Bitmap.createBitmap(IconContourPixels.mask(pixels,w,h,2*density*w/bounds.width()),w,h,Bitmap.Config.ARGB_8888);
-                for(int i=0;i<pixels.length;i++)pixels[i]=(pixels[i]>>>24)>=64?0xff000000:0;
-                Bitmap shadow=Bitmap.createBitmap(IconInnerShadow.pixels(pixels,w,h,3*density*w/bounds.width()),w,h,Bitmap.Config.ARGB_8888);
+                var layers = new LauncherContourRenderer.IconLayers(pixels, w, h, density, bounds.width());
                 if(readable!=bitmap)readable.recycle();
                 if(!(source instanceof BitmapDrawable) && !fast.isInstance(source))bitmap.recycle();
-                frame=new Frame(source,generation,bounds.width(),bounds.height(),mask,shadow,new LauncherContourRenderer(host));
+                frame=new Frame(source,generation,bounds.width(),bounds.height(),layers,new LauncherContourRenderer(host));
                 cache.put(source,frame);
             }
-            shadowPaint.setAlpha(source.getAlpha());
-            canvas.drawBitmap(frame.shadow,null,bounds,shadowPaint);
-            frame.renderer.drawIcon(host,canvas,bounds,source.getAlpha()/255f,frame.mask);
+            frame.renderer.drawIcon(host.getContext(), canvas, bounds, source.getAlpha() / 255f, frame.layers);
         } catch(Exception | LinkageError error){if(errors.add(host))log.accept("Cannot render launcher icon preview contour",error);}
     }
-    private record Frame(Drawable source,int generation,float width,float height,Bitmap mask,Bitmap shadow,
+    private record Frame(Drawable source,int generation,float width,float height,LauncherContourRenderer.IconLayers layers,
                          LauncherContourRenderer renderer) {}
 }

@@ -761,7 +761,7 @@ final class LauncherMenuPillHooks {
             LauncherContourRenderer renderer = state.renderer(host);
             if (renderer != null) {
                 try {
-                    renderer.draw(host, canvas, state.currentRect, radius, alpha, null);
+                    renderer.drawMenu(host, canvas, state.currentRect, radius, alpha);
                 } catch (RuntimeException | LinkageError error) {
                     log.accept("Cannot draw launcher menu pill contour", error);
                 }

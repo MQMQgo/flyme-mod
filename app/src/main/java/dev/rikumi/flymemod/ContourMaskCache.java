@@ -1,5 +1,8 @@
 package dev.rikumi.flymemod;
 
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathIterator;
 import android.os.Build;
@@ -11,6 +14,29 @@ final class ContourMaskCache {
     private int width, height;
     private float stroke;
     private final float[] before = new float[8], after = new float[8];
+
+    static void rasterize(Canvas mask, Path path, Paint maskPaint, float stroke, boolean wide) {
+        int saved = mask.save();
+        try {
+            mask.clipPath(path);
+            maskPaint.setStyle(Paint.Style.FILL);
+            maskPaint.setColor(Color.RED);
+            mask.drawPath(path, maskPaint);
+            maskPaint.setStyle(Paint.Style.STROKE);
+            // Sample the wider glow at band centres, retaining classic masks byte for byte.
+            float step = wide ? stroke / Math.min(16, Math.max(1, Math.round(stroke))) : Math.max(1f, stroke / 6f);
+            float offset = wide ? step * 0.5f : 0f;
+            for (float distance = stroke; distance > offset; distance -= step) {
+                float sample = distance - offset;
+                int red = Math.round(255f * Math.min(1f, sample / stroke));
+                maskPaint.setColor(Color.argb(255, red, 0, 0));
+                maskPaint.setStrokeWidth(distance * 2f);
+                mask.drawPath(path, maskPaint);
+            }
+        } finally {
+            mask.restoreToCount(saved);
+        }
+    }
 
     boolean matches(Path path, int width, int height, float stroke) {
         if (Build.VERSION.SDK_INT < 34 || renderedPath == null
