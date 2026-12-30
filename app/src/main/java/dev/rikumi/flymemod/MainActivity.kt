@@ -285,7 +285,7 @@ private fun CategoryScreen(
         ) {
             SETTINGS_GROUPS[category.id].orEmpty().map { group ->
                 val filtered = group.items.filter {
-                    it.key != ModuleSettings.LAUNCHER_EXTRA_ROW || extraRowSupported
+                    (it.key != ModuleSettings.LAUNCHER_EXTRA_ROW || extraRowSupported) && it.visibleForGlass(glass)
                 }
                 group.copy(items = filtered)
             }.filter { it.items.isNotEmpty() }.forEach { group ->
@@ -293,7 +293,7 @@ private fun CategoryScreen(
                 group.items.forEachIndexed { index, item ->
                     FluixCardRow(first = index == 0, last = index == group.items.lastIndex) {
                         if (index > 0) FluixItemDivider()
-                        SettingsItemRow(item.forNotificationGlass(glass))
+                        SettingsItemRow(item)
                     }
                 }
             }

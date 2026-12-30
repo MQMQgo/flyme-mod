@@ -29,13 +29,25 @@ public final class LiquidGlassTest {
                     float flags = shape | LiquidGlass.flags(dp, strength);
                     assert flags >= 8f;
                     assert Math.floor(flags / 16f) % 16 == dp;
-                    assert Math.floor(flags / 256f) == strength;
+                    assert Math.floor(flags / 256f) % 128 == strength;
+                    for (int frost = 0; frost <= 100; frost++) {
+                        int packed = shape | LiquidGlass.flags(dp, strength, frost);
+                        float word = packed;
+                        assert (int) word == packed;
+                        assert Math.floor(word / 32768f) == frost;
+                        assert Math.floor(word / 256f) % 128 == strength;
+                        assert Math.floor(word / 16f) % 16 == dp;
+                        assert (packed & 15) == (shape | 8);
+                        if (frost == 0) assert word == flags;
+                    }
                     for (int bit = 1; bit <= 4; bit *= 2) {
                         assert Math.floor(flags / bit) % 2 == (shape / bit) % 2;
                     }
                 }
             }
         }
-        System.out.println("PASS: all glass radii, central refraction and independent shape flags");
+        assert LiquidGlass.flags(3, 45, Integer.MIN_VALUE) == LiquidGlass.flags(3, 45);
+        assert LiquidGlass.flags(3, 45, Integer.MAX_VALUE) == LiquidGlass.flags(3, 45, 100);
+        System.out.println("PASS: all glass radii, central refraction, frost intensity and shape flags");
     }
 }

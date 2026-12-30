@@ -5,11 +5,17 @@ import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -67,6 +74,10 @@ internal data class SliderItem(val title: String, val slider: SliderSpec) : Sett
     override val key get() = slider.key
 }
 
+internal data class GlassProfilesItem(val shade: List<SliderItem>, val popup: List<SliderItem>) : SettingsItem {
+    override val key = "notification_glass_profiles"
+}
+
 internal data class SwitchItem(
     override val key: String,
     val title: String,
@@ -77,7 +88,6 @@ internal data class SwitchItem(
     val children: List<SettingsItem> = emptyList(),
     val enabledSubtitle: String? = null,
     val collapsibleChildren: Boolean = false,
-    val glassTint: SliderItem? = null,
 ) : SettingsItem
 
 internal data class SelectItem(
@@ -113,8 +123,9 @@ internal fun notificationGlassEnabled(): Boolean {
     return enabled
 }
 
-internal fun SettingsItem.forNotificationGlass(enabled: Boolean): SettingsItem =
-    if (enabled && this is SwitchItem) glassTint ?: this else this
+internal fun SettingsItem.visibleForGlass(enabled: Boolean): Boolean =
+    !enabled || (key != ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED &&
+        key != ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED)
 
 @Composable
 internal fun SettingsItemRow(item: SettingsItem) {
@@ -122,6 +133,7 @@ internal fun SettingsItemRow(item: SettingsItem) {
         when (item) {
             is SwitchItem -> SwitchSettingRow(item)
             is SliderItem -> SliderSettingRow(item)
+            is GlassProfilesItem -> GlassProfilesRow(item)
             is SelectItem -> SelectSettingRow(item)
             is CustomItem -> item.content()
         }
@@ -190,6 +202,34 @@ private fun SliderSettingRow(item: SliderItem) {
         )
     }
     PreferenceSlider(item.title, item.slider, value)
+}
+
+@Composable
+private fun GlassProfilesRow(item: GlassProfilesItem) {
+    // The tab selects which settings to edit. Both surfaces remain active.
+    var popup by rememberSaveable { mutableStateOf(false) }
+    val colors = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = FLUIX_ROW_HPADDING, vertical = 12.dp)
+            .background(colors.onSurface.copy(alpha = 0.06f), shape).padding(4.dp).selectableGroup(),
+    ) {
+        listOf("通知栏与锁屏", "悬浮通知").forEachIndexed { index, title ->
+            val selected = popup == (index == 1)
+            Box(
+                Modifier.weight(1f).clip(shape)
+                    .then(if (selected) Modifier.background(colors.surface) else Modifier)
+                    .selectable(selected, role = Role.Tab) { popup = index == 1 }
+                    .heightIn(min = 48.dp).padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(title, style = MiuixTheme.textStyles.body1.copy(
+                    color = if (selected) colors.primary else colors.onSurface,
+                ))
+            }
+        }
+    }
+    ChildSettings(if (popup) item.popup else item.shade)
 }
 
 @Composable

@@ -1182,7 +1182,7 @@ final class TileBackdropBatch {
                 half4 backdropPair(float2 at, float2 d) {
                     return sksl_background.eval(at + d) + sksl_background.eval(at - d);
                 }
-                half4 glassBlur(float2 p, float2 at, float radius, bool moving, bool notification) {
+                half4 glassBlur(float2 p, float2 at, float radius, bool moving, bool notification, bool frosted) {
                     // Interleave directions across screen pixels to avoid repeated edges.
                     // The parabolic half-turn is anchored to the screen, with no per-frame
                     // random seed or trigonometry. 0.968 normalizes the average length.
@@ -1200,7 +1200,11 @@ final class TileBackdropBatch {
                     if (moving || !notification) return sum * 0.125;
                     sum += backdropPair(at, 0.48713 * u)
                          + backdropPair(at, -0.04720 * u + 0.63284 * v);
-                    return sum * (1.0 / 12.0);
+                    if (!frosted) return sum * (1.0 / 12.0);
+                    // Fill gaps in the wider disk over fine text, only on stationary frosted cards.
+                    sum += backdropPair(at, -0.47508 * u - 0.22684 * v)
+                         + backdropPair(at,  0.29697 * u - 0.52407 * v);
+                    return sum * 0.0625;
                 }
                 half4 main(float2 p) {
                     half4 layer = sksl_layer.eval(p);
@@ -1263,6 +1267,7 @@ final class TileBackdropBatch {
                     float2 samplePos = p;
                     float2 offset = float2(0.0);
                     bool moving = mod(uMediaMeta.y, 2.0) > 0.5;
+                    bool frosted = hitFlags >= 32768.0;
                     float blurRadius = 0.0;
                     float softness = 0.0;
                     if (hitFlags >= 8.0) {
@@ -1294,7 +1299,7 @@ final class TileBackdropBatch {
                             if (depth < blurStart && !moving)
                                 offset = disp * (0.14 * bend * (1.0 - smoothstep(0.16, blurStart, depth)));
                         }
-                        float strength = floor(hitFlags / 256.0) * 0.01;
+                        float strength = mod(floor(hitFlags / 256.0), 128.0) * 0.01;
                         if (strength > 0.0) {
                             // A bounded radial gradient stays continuous across both axes.
                             // Use the complementary rim weight so peak displacement is
@@ -1312,15 +1317,30 @@ final class TileBackdropBatch {
                             softness = smoothstep(blurStart, span, depth);
                             blurRadius = target * (0.5 + 0.5 * softness);
                         }
+                        if (frosted && depth > 0.18) {
+                            // The frost starts inside the curved rim, before the central blur.
+                            // Both use the same refracted sample position. Add their variances
+                            // in one filter, keeping the sharp outer glint and the text layer.
+                            float frost = floor(hitFlags / 32768.0) * 0.01;
+                            float spread = frost * lensH;
+                            float weight = smoothstep(0.18, 0.57, depth) * smoothstep(0.0, 1.5, spread);
+                            float radius = spread * (0.13 + 0.87 * smoothstep(0.18, 1.12, depth));
+                            float variance = softness * blurRadius * blurRadius + weight * radius * radius;
+                            softness += (1.0 - softness) * weight;
+                            blurRadius = sqrt(variance / max(softness, 0.0001));
+                        }
                     }
                     half4 bg = half4(0.0);
-                    if (softness < 1.0) bg = sksl_background.eval(samplePos);
+                    if (softness < 1.0) {
+                        bg = sksl_background.eval(samplePos);
+                        if (any(notEqual(offset, float2(0.0)))) {
+                            bg.r = sksl_background.eval(samplePos + offset).r;
+                            bg.b = sksl_background.eval(samplePos - offset).b;
+                        }
+                    }
                     if (softness > 0.0) {
-                        half4 blurred = glassBlur(p, samplePos, blurRadius, moving, isNotif > 0.5);
+                        half4 blurred = glassBlur(p, samplePos, blurRadius, moving, isNotif > 0.5, frosted);
                         bg = mix(bg, blurred, softness);
-                    } else if (any(notEqual(offset, float2(0.0)))) {
-                        bg.r = sksl_background.eval(samplePos + offset).r;
-                        bg.b = sksl_background.eval(samplePos - offset).b;
                     }
                     half3 rgb = min(bg.rgb, half3(bg.a));
                     if (sat != 0.0 || boost != 0.0) {

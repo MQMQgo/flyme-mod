@@ -15,17 +15,41 @@ private fun contour(key: String, title: String, styleKey: String) = SwitchItem(
     ),
 )
 
-private fun liquidGlass(key: String, radiusKey: String, defaultDp: Int, refractionKey: String) = SwitchItem(
-    key, "实验性液态玻璃",
+private val tileGlass = SwitchItem(
+    ModuleSettings.EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃",
     subtitle = "中央模糊与折射可分别调节，边缘保持折射",
     enabledSubtitle = "点击展开或收起中央模糊与折射设置",
     collapsibleChildren = true,
-    children = buildList {
-        add(SliderItem("中央模糊半径", SliderSpec(radiusKey, defaultDp, 0, LiquidGlass.MAX_DP)))
-        add(SliderItem("中央折射强度", SliderSpec(refractionKey, LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")))
-        if (key == ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS)
-            add(CustomItem("heads_up_check") { HeadsUpCheckRow() })
-    },
+    children = listOf(
+        SliderItem("中央模糊半径", SliderSpec(ModuleSettings.TILE_GLASS_BLUR_DP,
+            LiquidGlass.TILE_DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
+        SliderItem("中央折射强度", SliderSpec(ModuleSettings.TILE_GLASS_REFRACTION,
+            LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
+    ),
+)
+
+private fun glassTint(key: String, default: Int) = SliderSpec(
+    key, default, 0, 100, unit = "%",
+    format = { if (it == 100) "100%（不透明）" else "$it%" },
+)
+
+private fun glassSliders(profile: NotificationGlassProfile) = listOf(
+    SliderItem("毛玻璃强度", SliderSpec(profile.frost(), profile.defaultFrost(), 0, 100, unit = "%")),
+    SliderItem("中央模糊半径", SliderSpec(profile.blur(), LiquidGlass.NOTIFICATION_DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
+    SliderItem("中央折射强度", SliderSpec(profile.refraction(), LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
+    SliderItem("浅色模式泛白程度", glassTint(profile.white(), LiquidGlass.WHITE_DEFAULT)),
+    SliderItem("深色模式加深程度", glassTint(profile.black(), LiquidGlass.BLACK_DEFAULT)),
+)
+
+private val notificationGlass = SwitchItem(
+    ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃",
+    subtitle = "通知栏与悬浮通知可分别调节毛玻璃、折射和底色",
+    enabledSubtitle = "点击展开或收起设置，毛玻璃强度为 0 时保留原有折射和中央模糊",
+    collapsibleChildren = true,
+    children = listOf(
+        GlassProfilesItem(glassSliders(NotificationGlassProfile.SHADE), glassSliders(NotificationGlassProfile.POPUP)),
+        CustomItem("heads_up_check") { HeadsUpCheckRow() },
+    ),
 )
 
 internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
@@ -79,8 +103,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "quick_settings" to listOf(
         SettingsGroup("轮廓光", listOf(
             contour(ModuleSettings.TILES_CONTOUR, "磁贴轮廓光", ModuleSettings.TILES_CONTOUR_STYLE),
-            liquidGlass(ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION),
+            tileGlass,
         )),
         SettingsGroup("控制中心背景", listOf(
             SwitchItem(ModuleSettings.DARKEN, "控制中心背景压暗"),
@@ -232,9 +255,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
     "notification" to listOf(
         SettingsGroup("轮廓光", listOf(
             contour(ModuleSettings.NOTIFICATION_CONTOUR, "通知轮廓光", ModuleSettings.NOTIFICATION_CONTOUR_STYLE),
-            liquidGlass(ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP,
-                ModuleSettings.NOTIFICATION_GLASS_REFRACTION),
+            notificationGlass,
         )),
         SettingsGroup("通知中心主题", listOf(
             SwitchItem(ModuleSettings.NOTIFICATION_BLUR_ENABLED, "自定义背景模糊半径",
@@ -245,16 +266,12 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
             ),
             SwitchItem(ModuleSettings.NOTIFICATION_LIGHT_MODE_ENABLED, "浅色模式通知亮色背景",
                 subtitle = "白色背景的不透明度，0% 全透明，100% 纯白",
-                glassTint = SliderItem("浅色模式泛白程度",
-                    SliderSpec(ModuleSettings.NOTIFICATION_GLASS_WHITE, LiquidGlass.WHITE_DEFAULT, 0, 100, unit = "%")),
                 slider = SliderSpec(
                     ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT, ModuleSettings.NOTIFICATION_LIGHT_OPACITY_LIGHT_DEFAULT,
                     0, 100, unit = "%", step = 5, preserveStoredValue = true,
                 ),
             ),
             SwitchItem(ModuleSettings.NOTIFICATION_DARK_MODE_ENABLED, "深色模式通知亮色背景",
-                glassTint = SliderItem("深色模式加深程度",
-                    SliderSpec(ModuleSettings.NOTIFICATION_GLASS_BLACK, LiquidGlass.BLACK_DEFAULT, 0, 100, unit = "%")),
                 slider = SliderSpec(
                     ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK, ModuleSettings.NOTIFICATION_LIGHT_OPACITY_DARK_DEFAULT,
                     0, 100, unit = "%", step = 5, preserveStoredValue = true,

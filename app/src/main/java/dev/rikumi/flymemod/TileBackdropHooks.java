@@ -25,8 +25,9 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.IntSupplier;
 import java.util.function.DoubleSupplier;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 final class TileBackdropHooks {
     private static final String NETWORK = "com.flyme.systemui.qs.tileimpl.ConnectivityQSTileViewImpl";
@@ -148,7 +149,8 @@ final class TileBackdropHooks {
     private final NotificationStackHooks stackPreview;
     private final BooleanSupplier tileColorEnabled, enabled;
     private final BooleanSupplier notificationColorEnabled, notificationsEnabled;
-    private final IntSupplier tileGlassFlags, notificationGlassFlags;
+    private final IntSupplier tileGlassFlags;
+    private final Supplier<NotificationFill> notificationFill;
     private final DoubleSupplier notificationSaturation;
     private final Class<?> notificationBackground;
     private final Field notificationDrawable, notificationRadii, notificationRadius, notificationAlpha,
@@ -190,7 +192,7 @@ final class TileBackdropHooks {
 
     TileBackdropHooks(ClassLoader loader, BooleanSupplier tileColorEnabled, IntSupplier tileGlassFlags,
                       DoubleSupplier saturationAmount, BooleanSupplier notificationColorEnabled,
-                      IntSupplier notificationGlassFlags, DoubleSupplier notificationSaturation,
+                      Supplier<NotificationFill> notificationFill, DoubleSupplier notificationSaturation,
                       IntSupplier networkStyle, TileCornerHooks corners, NotificationStackHooks stackPreview,
                       BiConsumer<String, Throwable> log, Consumer<String> trace)
             throws ReflectiveOperationException {
@@ -202,9 +204,9 @@ final class TileBackdropHooks {
         this.stackPreview = stackPreview;
         this.saturationAmount = saturationAmount;
         this.notificationColorEnabled = notificationColorEnabled;
-        this.notificationGlassFlags = notificationGlassFlags;
+        this.notificationFill = notificationFill;
         this.notificationsEnabled = () -> notificationColorEnabled.getAsBoolean()
-                || notificationGlassFlags.getAsInt() != LiquidGlass.OFF;
+                || notificationFill.get().glass;
         this.notificationSaturation = notificationSaturation;
         mediaClass=loader.loadClass("com.flyme.systemui.media.controls.ui.view.MediaCarouseTransitionLayout");
         mediaRadius=mediaClass.getField("mClipCornerRadius");
@@ -737,7 +739,7 @@ final class TileBackdropHooks {
             }
         }
         private void updatePopup(View view) throws ReflectiveOperationException {
-            int flags = notificationGlassFlags.getAsInt();
+            int flags = notificationFill.get().popupFlags;
             if (flags == LiquidGlass.OFF || batchCompositor == null || batchFailed || failed
                     || popup.bounds.isEmpty() || !view.isAttachedToWindow() || !view.isShown()
                     || view.getWindowVisibility() != View.VISIBLE) {
@@ -866,7 +868,7 @@ final class TileBackdropHooks {
                 float radius = 0, smoothing = 0;
                 int cachedNotificationActualHeight = -1;
                 if (notification) {
-                    if (background == null && notificationGlassFlags.getAsInt() == LiquidGlass.OFF) { remove(view); return; }
+                    if (background == null && !notificationFill.get().glass) { remove(view); return; }
                     cachedNotificationActualHeight = ((Number)notificationActualHeight.invoke(view)).intValue();
                     NotificationBackdropGeometry.setBounds(bounds, view.getWidth(),
                             ((Number)notificationActualWidth.invoke(view)).intValue(),
@@ -1022,7 +1024,7 @@ final class TileBackdropHooks {
                 }
                 visible = !visibleBounds.isEmpty();
                 boolean colorOn = (notification || media ? notificationColorEnabled : tileColorEnabled).getAsBoolean();
-                int glassFlags = (notification || media ? notificationGlassFlags : tileGlassFlags).getAsInt();
+                int glassFlags = notification || media ? notificationFill.get().shadeFlags : tileGlassFlags.getAsInt();
                 float saturation = colorOn ? (float) Math.max(0.0, Math.min(1.0,
                         (notification || media ? notificationSaturation : saturationAmount).getAsDouble())) : 0f;
                 if (saturation != previousSaturation) {

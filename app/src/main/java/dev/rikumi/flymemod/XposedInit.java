@@ -217,7 +217,6 @@ public final class XposedInit extends XposedModule {
     private NetworkTileHooks activeNetworkTileHooks;
     private boolean colorOsContourEnabled;
     private volatile int tileGlassFlags = LiquidGlass.OFF;
-    private volatile int notificationGlassFlags = LiquidGlass.OFF;
     private ColorOsMaterialHooks activeColorOsMaterialHooks;
     private LauncherContourHooks activeLauncherContourHooks;
     private boolean notificationContourEnabled;
@@ -1137,7 +1136,7 @@ public final class XposedInit extends XposedModule {
             activeTileBackdropHooks = new TileBackdropHooks(loader, () -> tileBackgroundColorEnabled,
                     () -> tileGlassFlags,
                     () -> tileBackgroundSaturation / 100.0, () -> notificationBackgroundColorEnabled,
-                    () -> notificationGlassFlags,
+                    () -> notificationFill,
                     () -> notificationBackgroundSaturation / 100.0, () -> networkSplitStyle, activeTileCornerHooks, notificationStack,
                     (message, error) -> log(Log.ERROR, "FlymeMod", message, error),
                     message -> log(Log.INFO, "FlymeMod", message));
@@ -3279,11 +3278,9 @@ public final class XposedInit extends XposedModule {
                 ModuleSettings.CONTOUR_CLASSIC));
         tileGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
                 ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION);
-        notificationGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, LiquidGlass.NOTIFICATION_DEFAULT_DP,
-                ModuleSettings.NOTIFICATION_GLASS_REFRACTION);
+        notificationFill = NotificationFill.from(snapshot);
         ContourInnerLight.setControlCenterLiquidGlass(tileGlassFlags != LiquidGlass.OFF);
-        ContourInnerLight.setNotificationLiquidGlass(notificationGlassFlags != LiquidGlass.OFF);
+        ContourInnerLight.setNotificationLiquidGlass(notificationFill.glass);
         lightBackgroundOpacity = snapshot.bounded(ModuleSettings.LIGHT_OPACITY,
                 ModuleSettings.LIGHT_OPACITY_DEFAULT, 0, ModuleSettings.LIGHT_OPACITY_MAX);
         darkenEnabled = snapshot.enabled(ModuleSettings.DARKEN);
@@ -3297,7 +3294,6 @@ public final class XposedInit extends XposedModule {
         sliderActiveCornersEnabled = snapshot.enabled(ModuleSettings.SLIDER_ACTIVE_CORNERS);
         combinedNotificationWidthEnabled = snapshot.enabled(ModuleSettings.COMBINED_NOTIFICATION_WIDTH);
         headsUpWidthEnabled = snapshot.enabled(ModuleSettings.HEADS_UP_WIDTH);
-        notificationFill = NotificationFill.from(snapshot);
         if (!notificationFill.glass) HeadsUpStatus.clear();
         notificationReadLayerFixEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_READ_LAYER_FIX);
         notificationCustomCornersEnabled = snapshot.enabled(ModuleSettings.NOTIFICATION_CUSTOM_CORNERS);
