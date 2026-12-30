@@ -1317,14 +1317,17 @@ final class TileBackdropBatch {
                             softness = smoothstep(blurStart, span, depth);
                             blurRadius = target * (0.5 + 0.5 * softness);
                         }
-                        if (frosted && depth > 0.18) {
-                            // The frost starts inside the curved rim, before the central blur.
-                            // Both use the same refracted sample position. Add their variances
-                            // in one filter, keeping the sharp outer glint and the text layer.
+                        if (frosted) {
+                            // Blur around the bent sample even at the outermost pixel.
+                            // Narrow the disk at the rim so the curve stays visible, then
+                            // match the original spread inside. Coverage and text stay sharp.
                             float frost = floor(hitFlags / 32768.0) * 0.01;
-                            float spread = frost * lensH;
-                            float weight = smoothstep(0.18, 0.57, depth) * smoothstep(0.0, 1.5, spread);
-                            float radius = spread * (0.13 + 0.87 * smoothstep(0.18, 1.12, depth));
+                            // Let the rim grow more slowly at high settings (up to 35% of
+                            // lensH) to avoid grain while swiping with the smaller kernel.
+                            float rimScale = 0.70 / (1.0 + frost);
+                            float radius = frost * lensH * mix(rimScale, 1.0, smoothstep(0.0, 1.12, depth));
+                            float weight = smoothstep(0.0, 1.5, radius);
+                            // Combine both blurs in a single filter, including subpixel strengths.
                             float variance = softness * blurRadius * blurRadius + weight * radius * radius;
                             softness += (1.0 - softness) * weight;
                             blurRadius = sqrt(variance / max(softness, 0.0001));

@@ -102,7 +102,9 @@ public final class ModuleSettings {
     public static final String NOTIFICATION_GLASS_REFRACTION = "notification_glass_refraction_percent";
     public static final String NOTIFICATION_GLASS_WHITE = "notification_glass_white_percent";
     public static final String NOTIFICATION_GLASS_BLACK = "notification_glass_black_percent";
+    public static final String NOTIFICATION_GLASS_FROST_ENABLED = "notification_glass_frost_enabled";
     public static final String NOTIFICATION_GLASS_FROST = "notification_glass_frost_percent";
+    public static final String POPUP_GLASS_FROST_ENABLED = "popup_glass_frost_enabled";
     public static final String POPUP_GLASS_FROST = "popup_glass_frost_percent";
     public static final String POPUP_GLASS_BLUR_DP = "popup_glass_blur_dp";
     public static final String POPUP_GLASS_REFRACTION = "popup_glass_refraction_percent";

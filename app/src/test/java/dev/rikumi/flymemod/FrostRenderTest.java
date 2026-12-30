@@ -92,18 +92,81 @@ public class FrostRenderTest {
         }
     }
 
+    @Test public void frostReachesAllFourRimsEvenWithZeroCentralBlur() throws Exception {
+        for (boolean vertical : new boolean[]{true, false}) {
+            var step = bitmap();
+            for (int y = 0; y < SIZE; y++) {
+                for (int x = 0; x < SIZE; x++) {
+                    step.setPixel(x, y, (vertical ? x : y) < MID ? Color.BLACK : Color.WHITE);
+                }
+            }
+            for (int mode = 0; mode < 4; mode++) {
+                int previous = -1;
+                for (int frost : new int[]{0, 40, 100}) {
+                    var card = draw(step, 0, 0, frost, mode);
+                    int spread = 0;
+                    for (int edge : new int[]{INSET, INSET + 4, SIZE - INSET - 1, SIZE - INSET - 5}) {
+                        int band = 0;
+                        for (int i = MID - 20; i < MID + 20; i++) {
+                            int pixel = vertical ? card.getPixel(i, edge) : card.getPixel(edge, i);
+                            assertEquals(255, Color.alpha(pixel));
+                            band += Math.abs((i < MID ? 0 : 255) - Color.green(pixel));
+                        }
+                        if (frost == 0) assertEquals(0, band);
+                        else assertTrue("Sharp edge at " + edge, band > 120);
+                        spread += band;
+                    }
+                    assertTrue(spread > previous);
+                    previous = spread;
+                }
+            }
+        }
+    }
+
+    @Test public void roundedCornersDiffuseWithoutSpreadingOutsideTheCard() throws Exception {
+        var diagonal = bitmap();
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                diagonal.setPixel(x, y, Math.abs(x - MID) < Math.abs(y - MID) ? Color.BLACK : Color.WHITE);
+            }
+        }
+        for (int mode = 0; mode < 4; mode++) {
+            var clear = draw(diagonal, 0, 0, 0, mode);
+            var frost = draw(diagonal, 0, 0, 50, mode);
+            for (int sx : new int[]{1, -1}) {
+                for (int sy : new int[]{1, -1}) {
+                    int clearContrast = 0, frostContrast = 0;
+                    for (int i = 8; i <= 20; i++) {
+                        for (int j = 8; j <= 20; j++) {
+                            int x = sx == 1 ? i : SIZE - 1 - i;
+                            int y = sy == 1 ? j : SIZE - 1 - j;
+                            int before = clear.getPixel(x, y), after = frost.getPixel(x, y);
+                            assertEquals(Color.alpha(before), Color.alpha(after));
+                            if (Color.alpha(before) != 255) continue;
+                            clearContrast += Math.abs(2 * Color.green(before) - 255);
+                            frostContrast += Math.abs(2 * Color.green(after) - 255);
+                        }
+                    }
+                    assertTrue(frostContrast < 0.8 * clearContrast);
+                }
+            }
+        }
+    }
+
     @Test public void frostRetainsTheRimAndLensDisplacement() throws Exception {
         var gradient = bitmap();
         for (int y = 0; y < SIZE; y++) {
-            for (int x = 0; x < SIZE; x++) gradient.setPixel(x, y, Color.rgb(x, y, 0));
+            // Green samples the lens center without the red/blue chromatic offsets.
+            for (int x = 0; x < SIZE; x++) gradient.setPixel(x, y, Color.rgb(x, x, y));
         }
         for (int mode = 0; mode < 4; mode++) {
             var clear = draw(gradient, 0, 100, 0, mode);
             var frosted = draw(gradient, 0, 100, 100, mode);
             var flat = draw(gradient, 0, 0, 100, mode);
             for (int x = INSET + 1; x <= INSET + 5; x++) {
-                assertEquals(clear.getPixel(x, MID), frosted.getPixel(x, MID));
-                assertTrue(Color.red(frosted.getPixel(x, MID)) > x + 4);
+                int bent = Color.green(frosted.getPixel(x, MID));
+                assertEquals(Color.green(clear.getPixel(x, MID)), bent, 1);
+                assertTrue(bent > x + 4);
             }
             int interior = MID - 40;
             int bent = Color.red(frosted.getPixel(interior, MID));

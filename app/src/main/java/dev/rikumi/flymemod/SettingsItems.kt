@@ -74,7 +74,7 @@ internal data class SliderItem(val title: String, val slider: SliderSpec) : Sett
     override val key get() = slider.key
 }
 
-internal data class GlassProfilesItem(val shade: List<SliderItem>, val popup: List<SliderItem>) : SettingsItem {
+internal data class GlassProfilesItem(val shade: List<SettingsItem>, val popup: List<SettingsItem>) : SettingsItem {
     override val key = "notification_glass_profiles"
 }
 

@@ -14,6 +14,7 @@ import org.robolectric.annotation.Config;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +44,7 @@ public class NotificationGlassTest {
         }
     }
 
-    @Test public void bothTabsExposeAllTheirOwnSliders() {
+    @Test public void bothTabsExposeTheirOwnFrostSwitchAndSliders() {
         var rows = SettingsCatalogKt.getSETTINGS_GROUPS().get("notification").stream()
                 .flatMap(group -> group.getItems().stream()).toList();
         var glass = (SwitchItem) rows.stream()
@@ -53,22 +54,79 @@ public class NotificationGlassTest {
         assertEquals("heads_up_check", glass.getChildren().get(1).getKey());
         var keys = new HashSet<String>();
         for (var profile : List.of(SHADE, POPUP)) {
-            var sliders = profile == SHADE ? tabs.getShade() : tabs.getPopup();
+            var controls = profile == SHADE ? tabs.getShade() : tabs.getPopup();
+            var frost = (SwitchItem) controls.get(0);
+            assertEquals(profile.frostEnabled(), frost.getKey());
+            assertTrue(keys.add(frost.getKey()));
+            assertTrue(frost.getDefaultEnabled());
+            assertTrue(frost.getNotifyChange());
+            assertTrue(read().enabled(frost.getKey()));
+            assertEquals(1, frost.getChildren().size());
+            var sliders = new ArrayList<>(frost.getChildren());
+            sliders.addAll(controls.subList(1, controls.size()));
             assertEquals(List.of(profile.frost(), profile.blur(), profile.refraction(), profile.white(), profile.black()),
-                    sliders.stream().map(SliderItem::getKey).toList());
-            for (SliderItem row : sliders) {
+                    sliders.stream().map(SettingsItem::getKey).toList());
+            for (SettingsItem slider : sliders) {
+                var row = (SliderItem) slider;
                 assertTrue(keys.add(row.getKey()));
                 assertEquals(0, row.getSlider().getMin());
                 assertEquals(row.getKey().equals(profile.blur()) ? 10 : 100, row.getSlider().getMax());
                 assertEquals(read().get(row.getKey(), -1), row.getSlider().getDefault());
             }
         }
-        assertEquals(10, keys.size());
+        assertEquals(12, keys.size());
         for (SettingsItem item : rows) {
             assertTrue(SettingsItemsKt.visibleForGlass(item, false));
             assertEquals(!List.of(NOTIFICATION_LIGHT_MODE_ENABLED, NOTIFICATION_DARK_MODE_ENABLED).contains(item.getKey()),
                     SettingsItemsKt.visibleForGlass(item, true));
         }
+    }
+
+    @Test public void frostSwitchesKeepSeparateAmountsThroughBackupAndReenable() {
+        prefs.edit().putBoolean(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, true)
+                .putInt(SHADE.frost(), 78).putInt(SHADE.blur(), 6).putInt(SHADE.refraction(), 19)
+                .putInt(POPUP.frost(), 33).putInt(POPUP.blur(), 0).putInt(POPUP.refraction(), 0)
+                .putInt(POPUP.white(), 7).putInt(SHADE.black(), 21).commit();
+        var legacy = NotificationFill.from(read());
+        assertEquals(LiquidGlass.flags(6, 19, 78), legacy.shadeFlags);
+        assertEquals(LiquidGlass.flags(0, 0, 33), legacy.popupFlags);
+        for (boolean shade : new boolean[]{true, false}) {
+            for (boolean popup : new boolean[]{true, false}) {
+                prefs.edit().putBoolean(SHADE.frostEnabled(), shade)
+                        .putBoolean(POPUP.frostEnabled(), popup).commit();
+                var backup = SettingsBackup.INSTANCE;
+                var bytes = backup.encode(context).getBytes(StandardCharsets.UTF_8);
+                prefs.edit().clear().commit();
+                backup.restore(context, backup.decode(new ByteArrayInputStream(bytes)));
+                var snapshot = read();
+                assertEquals(shade, snapshot.enabled(SHADE.frostEnabled()));
+                assertEquals(popup, snapshot.enabled(POPUP.frostEnabled()));
+                assertEquals(78, snapshot.get(SHADE.frost(), -1));
+                assertEquals(33, snapshot.get(POPUP.frost(), -1));
+                var fill = NotificationFill.from(snapshot);
+                assertTrue(fill.glass);
+                assertEquals(shade ? legacy.shadeFlags : LiquidGlass.flags(6, 19), fill.shadeFlags);
+                assertEquals(popup ? legacy.popupFlags : LiquidGlass.flags(0, 0), fill.popupFlags);
+                assertEquals(legacy.color(false, true, true), fill.color(false, true, true));
+                assertEquals(legacy.color(true, true), fill.color(true, true));
+            }
+        }
+        prefs.edit().putBoolean(SHADE.frostEnabled(), true).putBoolean(POPUP.frostEnabled(), true).commit();
+        var resumed = NotificationFill.from(read());
+        assertEquals(legacy.shadeFlags, resumed.shadeFlags);
+        assertEquals(legacy.popupFlags, resumed.popupFlags);
+    }
+
+    @Test public void importingMq17WithoutSwitchesPreservesZeroAndRestoresNonzeroFrost() {
+        prefs.edit().putBoolean(SHADE.frostEnabled(), false).putBoolean(POPUP.frostEnabled(), false).commit();
+        SettingsBackup.INSTANCE.restore(context, Map.of(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, true,
+                SHADE.frost(), 0, POPUP.frost(), 73));
+        var snapshot = read();
+        assertTrue(snapshot.enabled(SHADE.frostEnabled()));
+        assertTrue(snapshot.enabled(POPUP.frostEnabled()));
+        var fill = NotificationFill.from(snapshot);
+        assertEquals(LiquidGlass.flags(3, 45, 0), fill.shadeFlags);
+        assertEquals(LiquidGlass.flags(3, 45, 73), fill.popupFlags);
     }
 
     @Test public void oldValuesSeedThePopupOnlyOnceEvenWhenZero() {

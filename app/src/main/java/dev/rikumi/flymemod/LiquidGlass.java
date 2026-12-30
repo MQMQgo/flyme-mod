@@ -7,6 +7,7 @@ final class LiquidGlass {
     static final int NOTIFICATION_DEFAULT_DP = 3;
     static final int MAX_DP = 10;
     static final int REFRACTION_DEFAULT = 45;
+    static final boolean FROST_ENABLED_DEFAULT = true;
     static final int SHADE_FROST_DEFAULT = 40;
     static final int POPUP_FROST_DEFAULT = 50;
     static final int WHITE_DEFAULT = 8;

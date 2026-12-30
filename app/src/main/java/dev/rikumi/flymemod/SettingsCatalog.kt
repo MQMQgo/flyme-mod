@@ -33,8 +33,15 @@ private fun glassTint(key: String, default: Int) = SliderSpec(
     format = { if (it == 100) "100%（不透明）" else "$it%" },
 )
 
-private fun glassSliders(profile: NotificationGlassProfile) = listOf(
-    SliderItem("毛玻璃强度", SliderSpec(profile.frost(), profile.defaultFrost(), 0, 100, unit = "%")),
+private fun glassControls(profile: NotificationGlassProfile) = listOf(
+    SwitchItem(
+        profile.frostEnabled(), "毛玻璃",
+        subtitle = "柔化卡片背景和边缘折射，关闭后保留中央模糊",
+        defaultEnabled = LiquidGlass.FROST_ENABLED_DEFAULT,
+        children = listOf(
+            SliderItem("毛玻璃强度", SliderSpec(profile.frost(), profile.defaultFrost(), 0, 100, unit = "%")),
+        ),
+    ),
     SliderItem("中央模糊半径", SliderSpec(profile.blur(), LiquidGlass.NOTIFICATION_DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
     SliderItem("中央折射强度", SliderSpec(profile.refraction(), LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
     SliderItem("浅色模式泛白程度", glassTint(profile.white(), LiquidGlass.WHITE_DEFAULT)),
@@ -44,10 +51,10 @@ private fun glassSliders(profile: NotificationGlassProfile) = listOf(
 private val notificationGlass = SwitchItem(
     ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃",
     subtitle = "通知栏与悬浮通知可分别调节毛玻璃、折射和底色",
-    enabledSubtitle = "点击展开或收起设置，毛玻璃强度为 0 时保留原有折射和中央模糊",
+    enabledSubtitle = "点击展开或收起，通知栏和悬浮通知可分别设置",
     collapsibleChildren = true,
     children = listOf(
-        GlassProfilesItem(glassSliders(NotificationGlassProfile.SHADE), glassSliders(NotificationGlassProfile.POPUP)),
+        GlassProfilesItem(glassControls(NotificationGlassProfile.SHADE), glassControls(NotificationGlassProfile.POPUP)),
         CustomItem("heads_up_check") { HeadsUpCheckRow() },
     ),
 )

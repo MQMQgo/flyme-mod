@@ -4,16 +4,18 @@ import android.content.SharedPreferences;
 import java.util.Map;
 
 /** Shared by the settings form, provider and SystemUI so each surface reads only its own controls. */
-record NotificationGlassProfile(String blur, String refraction, String frost, String white, String black,
-                                int defaultFrost) {
+record NotificationGlassProfile(String blur, String refraction, String frostEnabled, String frost,
+                                String white, String black, int defaultFrost) {
     static final NotificationGlassProfile SHADE = new NotificationGlassProfile(
             ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, ModuleSettings.NOTIFICATION_GLASS_REFRACTION,
-            ModuleSettings.NOTIFICATION_GLASS_FROST, ModuleSettings.NOTIFICATION_GLASS_WHITE,
-            ModuleSettings.NOTIFICATION_GLASS_BLACK, LiquidGlass.SHADE_FROST_DEFAULT);
+            ModuleSettings.NOTIFICATION_GLASS_FROST_ENABLED, ModuleSettings.NOTIFICATION_GLASS_FROST,
+            ModuleSettings.NOTIFICATION_GLASS_WHITE, ModuleSettings.NOTIFICATION_GLASS_BLACK,
+            LiquidGlass.SHADE_FROST_DEFAULT);
     static final NotificationGlassProfile POPUP = new NotificationGlassProfile(
             ModuleSettings.POPUP_GLASS_BLUR_DP, ModuleSettings.POPUP_GLASS_REFRACTION,
-            ModuleSettings.POPUP_GLASS_FROST, ModuleSettings.POPUP_GLASS_WHITE,
-            ModuleSettings.POPUP_GLASS_BLACK, LiquidGlass.POPUP_FROST_DEFAULT);
+            ModuleSettings.POPUP_GLASS_FROST_ENABLED, ModuleSettings.POPUP_GLASS_FROST,
+            ModuleSettings.POPUP_GLASS_WHITE, ModuleSettings.POPUP_GLASS_BLACK,
+            LiquidGlass.POPUP_FROST_DEFAULT);
 
     // Before mq.17 these four sliders were shared. Copy them once on upgrade or
     // legacy import, including explicit zeros, so later shade edits never move the popup.
@@ -35,14 +37,18 @@ record NotificationGlassProfile(String blur, String refraction, String frost, St
     void publish(SharedPreferences prefs, Map<String, Integer> row) {
         row.put(blur, LiquidGlass.clamp(prefs.getInt(blur, LiquidGlass.NOTIFICATION_DEFAULT_DP)));
         row.put(refraction, LiquidGlass.clampPercent(prefs.getInt(refraction, LiquidGlass.REFRACTION_DEFAULT)));
+        row.put(frostEnabled, prefs.getBoolean(frostEnabled, LiquidGlass.FROST_ENABLED_DEFAULT) ? 1 : 0);
         row.put(frost, LiquidGlass.clampPercent(prefs.getInt(frost, defaultFrost)));
         row.put(white, LiquidGlass.clampPercent(prefs.getInt(white, LiquidGlass.WHITE_DEFAULT)));
         row.put(black, LiquidGlass.clampPercent(prefs.getInt(black, LiquidGlass.BLACK_DEFAULT)));
     }
 
     int flags(SettingsSnapshot settings) {
+        // Older backups only store the amount. Disabling frost never overwrites that amount.
+        int amount = settings.enabled(frostEnabled, LiquidGlass.FROST_ENABLED_DEFAULT)
+                ? settings.get(frost, defaultFrost) : 0;
         return LiquidGlass.flags(settings.get(blur, LiquidGlass.NOTIFICATION_DEFAULT_DP),
-                settings.get(refraction, LiquidGlass.REFRACTION_DEFAULT), settings.get(frost, defaultFrost));
+                settings.get(refraction, LiquidGlass.REFRACTION_DEFAULT), amount);
     }
 
     int color(SettingsSnapshot settings, boolean night) {
