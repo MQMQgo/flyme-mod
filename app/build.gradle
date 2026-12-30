@@ -32,8 +32,8 @@ android {
         applicationId 'dev.rikumi.flymemod'
         minSdk 26
         targetSdk 37
-        versionCode 10820
-        versionName '1.8.2-mq.18'
+        versionCode 10821
+        versionName '1.8.2-mq.19'
     }
 
     signingConfigs {
@@ -72,6 +72,7 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.16.1'
+    testImplementation 'io.github.libxposed:api:102.0.0'
 
     compileOnly 'io.github.libxposed:api:102.0.0'
     implementation 'io.github.libxposed:service:102.0.0'

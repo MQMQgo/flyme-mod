@@ -41,6 +41,14 @@ final class NotificationStackMotion {
         settling = false;
     }
 
+    // During handoff the scroller can already describe the next layout, or
+    // AmbientState can still be one frame behind. Follow the sample closest
+    // to the front card actually being drawn, including a genuine return to 0.
+    static int distance(int own, int ambient, float displacement) {
+        if (own == ambient || !Float.isFinite(displacement)) return own;
+        return Math.abs(displacement - ambient) < Math.abs(displacement - own) ? ambient : own;
+    }
+
     // After release, let a stationary partial scroll finish visually in 130ms.
     // Remember the shorter distance, so grabbing again cannot jump back.
     boolean update(NotificationStackLayout layout, int scroll, boolean held, long now) {

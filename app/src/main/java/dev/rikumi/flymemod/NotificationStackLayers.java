@@ -40,7 +40,12 @@ final class NotificationStackLayers {
         return token;
     }
 
+    // A scan can end early, for example when a later row is a heads-up.
+    void begin() { pending.clear(); }
+
     void fold(Object row) { pending.add(layer(row)); }
+
+    boolean matches(Object row, Layer token) { return token != null && byRow.get(row) == token; }
 
     void publish() {
         if (!pending.equals(visibility.rear)) visibility = new Visibility(new HashSet<>(pending));

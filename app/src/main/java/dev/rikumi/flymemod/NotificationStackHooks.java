@@ -33,10 +33,10 @@ final class NotificationStackHooks {
     private final BooleanSupplier centerOpen;
     private final BiConsumer<String, Throwable> log;
     private final Class<?> hostType, rowType, ambient;
-    private final Field expanded, ownScroll, scroller, status, dismissView, ambientState, radius, clearing;
+    private final Field expanded, ownScroll, scroller, status, dismissView, ambientState, radius, clearing, dragFlag;
     private final Method innerHeight, stackY, scrollY, scrollRange, maxScroll, ownY, setOwnY, animateScroll,
             onKeyguard, filter, tracked, dozing, hideAmount, qsExpansion, shelf, viewState, pinned, animatingAway,
-            pulsing, groupExpanded, userLocked, guts, actualHeight, dragging, clearAll;
+            pulsing, groupExpanded, userLocked, guts, actualHeight, dragging, clearAll, ambientClear, animating;
     private final NotificationStackState states;
     private final WeakHashMap<ViewGroup, Frame> frames = new WeakHashMap<>();
     private boolean enabled, failed, sinkAll, glass;
@@ -56,7 +56,10 @@ final class NotificationStackHooks {
         onKeyguard = method(hostType, "onKeyguard");
         filter = method(hostType, "isFilterStackLayout");
         dragging = method(hostType, "isBeingDragged");
+        dragFlag = dragging == null ? field(hostType, "mIsBeingDragged") : null;
         clearAll = method(hostType, "isClearAllInProgress");
+        ambientClear = method(ambient, "isClearAllInProgress");
+        animating = method(hostType, "isCurrentlyAnimating");
         clearing = field(hostType, "mClearAllInProgress");
         ownScroll = field(hostType, "mOwnScrollY");
         ownY = method(hostType, "getOwnScrollY");
@@ -201,6 +204,23 @@ final class NotificationStackHooks {
         }, Canvas.class);
         deoptimize.accept(draw);
 
+        // Flyme may hide the button and recompute the scroll range before
+        // mClearAllInProgress becomes visible. Capture the displayed state first.
+        Method clear = method(hostType, "clearNotifications", int.class, boolean.class, boolean.class, boolean.class);
+        if (clear != null) {
+            installer.hook(clear.getDeclaringClass().getName(), clear.getName(), chain -> {
+                if (active() && chain.getThisObject() instanceof ViewGroup stack) {
+                    Frame frame = frames.get(stack);
+                    if (frame != null && frame.showing) {
+                        frame.clear.begin(AnimationUtils.currentAnimationTimeMillis());
+                        stack.invalidate();
+                    }
+                }
+                return chain.proceed();
+            }, clear.getParameterTypes());
+            deoptimize.accept(clear);
+        }
+
         Method dismiss = method(hostType, "setDismissView", ImageView.class);
         if (dismiss != null) {
             installer.hook(dismiss.getDeclaringClass().getName(), dismiss.getName(), chain -> {
@@ -318,32 +338,39 @@ final class NotificationStackHooks {
         return result instanceof Number value ? value.floatValue() : fallback;
     }
 
-    private boolean interacting(View row) throws ReflectiveOperationException {
+    private boolean interacting(View row, boolean held) throws ReflectiveOperationException {
         return flag(pinned, row) || flag(animatingAway, row) || flag(pulsing, row)
-                || flag(groupExpanded, row) || flag(userLocked, row) || flag(guts, row);
+                || flag(groupExpanded, row) || (!held && flag(userLocked, row)) || flag(guts, row);
+    }
+
+    private boolean dragging(ViewGroup stack) throws ReflectiveOperationException {
+        return flag(dragging, stack) || (dragFlag != null && Boolean.TRUE.equals(dragFlag.get(stack)));
     }
 
     private final class Frame implements View.OnLayoutChangeListener {
         final WeakReference<ViewGroup> owner;
         final NotificationStackLayout layout = new NotificationStackLayout();
         final NotificationStackMotion motion = new NotificationStackMotion();
+        final NotificationStackClear clear = new NotificationStackClear();
         final NotificationStackPreview preview = new NotificationStackPreview();
         final NotificationStackLayers layers = new NotificationStackLayers();
         final NotificationStackLayers.Layer[] identities =
                 new NotificationStackLayers.Layer[NotificationStackLayout.PREVIEWS + 1];
         final ArrayList<Row> rows = new ArrayList<>();
+        final int[] shelfRows = new int[NotificationStackLayout.PREVIEWS];
         final int[] location = new int[2];
         WeakReference<Object> lastAmbient;
         WeakReference<View> button, front;
         boolean tapping, swiping, tracking, drawing, sawRowDraw, showing;
-        int slop, buttonRange, dismissId = -1, childCount, tailSave;
-        float downX, downY, density;
+        int slop, buttonRange, dismissId = -1, tailSave;
+        float downX, downY, density, edgeAlpha;
 
         Frame(ViewGroup stack) { owner = new WeakReference<>(stack); }
 
         void reset() {
             layout.clear();
             motion.reset();
+            clear.reset();
             layers.clear();
             drawing = showing = false;
             tracking = tapping = swiping = false;
@@ -385,17 +412,34 @@ final class NotificationStackHooks {
         }
 
         boolean prepare(ViewGroup stack) throws ReflectiveOperationException {
-            showing = false;
-            buttonRange = 0;
             Object state = ambientState == null ? null : ambientState.get(stack);
             if (state == null && lastAmbient != null) state = lastAmbient.get();
             if (stack.getHeight() <= 0 || flag(filter, stack) || flag(dozing, state)
-                    || flag(clearAll, stack) || (clearing != null && clearing.getBoolean(stack))
                     || number(hideAmount, state, 0) > .001f || number(qsExpansion, state, 0) > .01f
                     || (state != null && tracked != null && tracked.invoke(state) != null)) {
                 reset();
                 return false;
             }
+            boolean removing = flag(clearAll, stack) || (clearing != null && Boolean.TRUE.equals(clearing.get(stack)))
+                    || flag(ambientClear, state);
+            if (removing && !showing) {
+                // The list was already fully open, so there is no mask to retain.
+                reset();
+                return false;
+            }
+            long now = AnimationUtils.currentAnimationTimeMillis();
+            if (clear.hold(removing, clear.active() && !removing && flag(animating, stack), now)) {
+                // Keep both the Canvas mask and retained glass at the last
+                // displayed progress. Never replay the expansion as rows exit.
+                tracking = tapping = swiping = false;
+                edgeAlpha = clear.edgeAlpha(now);
+                if (!removing || (showing && edgeAlpha > 0)) stack.postInvalidateOnAnimation();
+                return showing;
+            }
+            edgeAlpha = 1;
+            showing = false;
+            int previousRange = buttonRange;
+            buttonRange = 0;
             boolean locked = flag(onKeyguard, stack) || (status != null && status.getInt(stack) != 0)
                     || (onKeyguard == null && status == null);
             if (!locked && expanded != null && !expanded.getBoolean(stack)) {
@@ -406,31 +450,52 @@ final class NotificationStackHooks {
             int scroll = currentScroll(stack, ambientY);
             density = stack.getResources().getDisplayMetrics().density;
             float limit = buttonLimit(stack);
-            boolean held = tracking || flag(dragging, stack);
+            boolean held = tracking || dragging(stack);
             boolean moving = swiping || scroll != 0 || ambientY != 0 || held;
             int range = (int) number(scrollRange != null ? scrollRange : maxScroll, stack, 0);
-            if (range <= 2 && !Float.isFinite(limit)) return false;
             if (moving) {
-                // Do not sort or query every row's state during a drag/fling. Only the
-                // lowest visible row can require extra room above the floating button.
-                if (Float.isFinite(limit)) range = movingRange(stack, scroll, range, limit);
-                // The scroller and AmbientState can report the same movement a frame apart.
-                int distance = scroll != 0 ? scroll : ambientY;
-                return range > 2 && project(stack, distance, held);
+                // A temporary zero range (button hiding or shelf relayout) must
+                // not discard the travel distance measured at rest.
+                int distance = scroll;
+                View lead = front == null ? null : front.get();
+                if (scroll != ambientY && scrollY != null && state != null && layout.folded()
+                        && lead != null && lead.getParent() == stack) {
+                    distance = NotificationStackMotion.distance(scroll, ambientY,
+                            rows.get(layout.first).top - lead.getY());
+                }
+                if (Float.isFinite(limit)) movingRange(stack, distance, range, limit);
+                else if (held && layout.folded()) buttonRange = previousRange;
+                if (!project(stack, distance, held, now)) return false;
+                layers.reveal(motion.content);
+                return true;
             }
+            return arrange(stack, state, locked, range, limit, now);
+        }
+
+        boolean arrange(ViewGroup stack, Object state, boolean locked, int range, float limit, long now)
+                throws ReflectiveOperationException {
             layout.clear();
+            if (range <= 2 && !Float.isFinite(limit)) return false;
+            layers.begin();
             int count = 0, shelfCount = 0;
             for (int i = 0; i < stack.getChildCount(); i++) {
                 View row = stack.getChildAt(i);
                 if (!rowType.isInstance(row) || row.getVisibility() == View.GONE) continue;
                 Object model = viewState.invoke(row);
                 if (model == null) continue;
-                if (!locked && !states.gone(model) && states.shelf(model)) {
-                    shelfCount++;
+                if (!states.gone(model) && states.shelf(model)) {
+                    // These rows can leave the shelf on the first MOVE. Their
+                    // content and separate glass must already belong to the fade.
+                    layers.fold(row);
+                    // Never count a hidden lockscreen notification as a preview.
+                    if (!locked) {
+                        if (shelfCount < shelfRows.length) shelfRows[shelfCount] = i;
+                        shelfCount++;
+                    }
                     continue;
                 }
                 if (row.getVisibility() != View.VISIBLE || row.getAlpha() <= 0 || !states.visible(model)) continue;
-                if (interacting(row)) return false;
+                if (interacting(row, false)) return false;
                 int height = height(row, model);
                 if (height <= 0 || !Float.isFinite(row.getY())) continue;
                 if (count == rows.size()) rows.add(new Row());
@@ -443,66 +508,87 @@ final class NotificationStackHooks {
             if (count == 0) return false;
             rows.sort(BY_Y);
             Row last = rows.get(count - 1);
-            if (Float.isFinite(limit)) range = reserveButton(stack, last.bottom(), scroll, range, limit);
+            if (Float.isFinite(limit)) range = reserveButton(stack, last.bottom(), 0, range, limit);
             if (range <= 2) return false;
 
             float bottom = Math.min(limit, stack.getHeight() - stack.getPaddingBottom());
             float inner = number(innerHeight, state, 0);
             float top = number(stackY, state, stack.getPaddingTop());
             if (inner > 0 && top + inner > rows.get(0).top + 80 * density) bottom = Math.min(bottom, top + inner);
-            if (!layout.arrange(rows, shelfCount, density, anchorDp, sinkAll && !locked, bottom, scroll, range))
+            if (!layout.arrange(rows, shelfCount, density, anchorDp, sinkAll && !locked, bottom, 0, range))
                 return false;
             View row = stack.getChildAt(rows.get(layout.first).childIndex);
             if (front == null || front.get() != row) front = new WeakReference<>(row);
-            childCount = stack.getChildCount();
-            for (int i = 0; i <= layout.peeks && layout.first + i < count; i++) {
-                identities[i] = layers.layer(stack.getChildAt(rows.get(layout.first + i).childIndex));
+            for (int i = 0; i <= layout.peeks; i++) {
+                identities[i] = layers.layer(stack.getChildAt(childIndex(i)));
             }
             for (int i = layout.first + 1; i < count; i++) {
                 layers.fold(stack.getChildAt(rows.get(i).childIndex));
             }
             if (shelfCount > 0 && state != null && shelf != null && shelf.invoke(state) instanceof View icons
                     && icons.getParent() == stack) layers.fold(icons);
+            if (!project(stack, 0, false, now)) return false;
             layers.publish();
-            return project(stack, 0, false);
+            return true;
         }
 
-        boolean project(ViewGroup stack, int distance, boolean held) throws ReflectiveOperationException {
-            if (!layout.folded() || !motion.update(layout, distance, held,
-                    AnimationUtils.currentAnimationTimeMillis())) return false;
-            if (stack.getChildCount() != childCount) {
-                layout.clear();
-                return false;
-            }
+        int childIndex(int depth) {
+            int index = layout.first + depth;
+            return index < rows.size() ? rows.get(index).childIndex : shelfRows[index - rows.size()];
+        }
+
+        boolean project(ViewGroup stack, int distance, boolean held, long now) throws ReflectiveOperationException {
+            if (!layout.folded() || !motion.update(layout, distance, held, now)) return false;
             View lead = front == null ? null : front.get();
             if (lead == null || lead.getParent() != stack || lead.getWidth() <= 0) return false;
+            int shift = 0;
             for (int depth = 0; depth <= layout.peeks; depth++) {
                 int index = layout.first + depth;
-                if (index >= rows.size()) {
-                    // The unlocked shelf can contribute backs, never notification content.
+                int child = childIndex(depth) + shift;
+                View row = stack.getChildAt(child);
+                if (depth == 0 && row != lead) {
+                    // A header can be inserted or detached as the shade opens.
+                    // The same notifications still own the current projection.
+                    int actual = stack.indexOfChild(lead);
+                    if (actual >= 0 && (actual < child || !layers.behind(row))) {
+                        shift = actual - child;
+                        child = actual;
+                        row = lead;
+                    }
+                }
+                if (!layers.matches(row, identities[depth])) {
+                    // A different notification now occupies this slot. Don't
+                    // resume the old animation half way through the new list.
+                    layout.clear();
+                    return false;
+                }
+                boolean live = row.getVisibility() == View.VISIBLE && row.getAlpha() > 0 && Float.isFinite(row.getY());
+                int height = index < rows.size() ? rows.get(index).height : Math.round(layout.bottom - layout.top);
+                if (live && (distance != 0 || held)) {
+                    if (interacting(row, held)) {
+                        // Hand the gesture to native UI once. Re-enter only
+                        // after a fresh resting layout, never halfway through.
+                        layout.clear();
+                        return false;
+                    }
+                    int current = (int) number(actualHeight, row, height);
+                    if (current > 0) height = current;
+                }
+                if (depth > 0 && (!live || row.getY() + height <= motion.cards[depth - 1].nativeBottom)) {
+                    // A hidden or clamped shelf card contributes a back only.
+                    // Never promote it to visible or release the other rows.
                     float y = motion.cards[depth - 1].nativeBottom + 8 * density;
                     motion.place(layout, depth, -1, y, layout.bottom - layout.top);
-                    continue;
+                } else {
+                    // Press and swipe transforms belong to SystemUI. Let it draw
+                    // them inside this projection without changing the reveal.
+                    float y = live ? row.getY() : rows.get(index).top - distance;
+                    motion.place(layout, depth, child, y, height);
                 }
-                Row item = rows.get(index);
-                View row = stack.getChildAt(item.childIndex);
-                if (row == null || identities[depth] != layers.layer(row) || row.getVisibility() != View.VISIBLE
-                        || row.getAlpha() <= 0 || !Float.isFinite(row.getY())
-                        || Math.abs(row.getTranslationX()) > 1f || Math.abs(row.getScaleX() - 1f) > .001f
-                        || Math.abs(row.getScaleY() - 1f) > .001f) return false;
-                int h = item.height;
-                if (distance != 0 || held) {
-                    if (interacting(row)) return false;
-                    int current = (int) number(actualHeight, row, h);
-                    if (current > 0) h = current;
-                    if (depth > 0 && row.getY() + h <= motion.cards[depth - 1].nativeBottom) return false;
-                }
-                motion.place(layout, depth, item.childIndex, row.getY(), h);
             }
             if (!sawRowDraw) motion.retractBacks(layout);
             float r = radius != null && radius.get(lead) instanceof Number value ? value.floatValue() : 24 * density;
             preview.prepare(motion, layout.peeks, lead.getX() + lead.getWidth() / 2f, lead.getWidth(), r, density);
-            layers.reveal(motion.content);
             showing = true;
             if (motion.settling) stack.postInvalidateOnAnimation();
             return true;
@@ -513,16 +599,17 @@ final class NotificationStackHooks {
             return actual > 0 ? actual : states.height(model);
         }
 
-        int movingRange(ViewGroup stack, int scroll, int range, float limit) throws ReflectiveOperationException {
+        void movingRange(ViewGroup stack, int scroll, int range, float limit) throws ReflectiveOperationException {
+            // Only the lowest visible row can require extra room above the button.
             View last = null;
             for (int i = 0; i < stack.getChildCount(); i++) {
                 View row = stack.getChildAt(i);
                 if (rowType.isInstance(row) && row.getVisibility() == View.VISIBLE && row.getAlpha() > 0
                         && (last == null || row.getY() > last.getY())) last = row;
             }
-            if (last == null) return range;
+            if (last == null) return;
             Object model = viewState.invoke(last);
-            return states.visible(model) ? reserveButton(stack, last.getY() + height(last, model), scroll, range, limit) : range;
+            if (states.visible(model)) reserveButton(stack, last.getY() + height(last, model), scroll, range, limit);
         }
 
         int reserveButton(ViewGroup stack, float end, int scroll, int range, float limit) {
@@ -540,19 +627,20 @@ final class NotificationStackHooks {
             drawing = true;
             tailSave = -1;
             if (motion.offset > 0) canvas.translate(0, motion.offset);
+            // Once drawChild is known to work, a frame with no visible rows
+            // must not switch the next frame to the whole-list fade.
             if (!sawRowDraw && motion.content <= 0) {
                 canvas.clipRect(0, -motion.offset, stack.getWidth(), (float) Math.ceil(motion.cards[0].bottom));
             } else if (!sawRowDraw && motion.content < 1) {
                 canvas.saveLayer(null, null);
                 tailSave = canvas.save();
             }
-            sawRowDraw = false;
         }
 
         void beforeChild(ViewGroup stack, View row, Canvas canvas) {
             for (int depth = 1; depth <= layout.peeks; depth++) {
                 int index = motion.cards[depth].child;
-                if (index >= 0 && row == stack.getChildAt(index)) {
+                if (index >= 0 && layers.matches(row, identities[depth])) {
                     preview.transformChild(canvas, motion, depth);
                     return;
                 }
@@ -567,13 +655,15 @@ final class NotificationStackHooks {
 
         void drawEdges(ViewGroup stack, Canvas canvas) {
             View row = front.get();
-            if (!showing || motion.content >= 1 || row == null || row.getParent() != stack) return;
+            if (!showing || edgeAlpha <= 0 || motion.content >= 1 || row == null
+                    || row.getParent() != stack || row.getVisibility() != View.VISIBLE) return;
             boolean night = (stack.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                     == Configuration.UI_MODE_NIGHT_YES;
             int save = canvas.save();
             try {
                 if (motion.offset > 0) canvas.translate(0, motion.offset);
-                preview.draw(canvas, motion, layout.peeks, night ? nightColor : dayColor, night, glass, row.getAlpha());
+                preview.draw(canvas, motion, layout.peeks, night ? nightColor : dayColor, night, glass,
+                        row.getAlpha() * edgeAlpha);
             } finally {
                 canvas.restoreToCount(save);
             }
@@ -595,6 +685,7 @@ final class NotificationStackHooks {
         }
 
         void touch(ViewGroup stack, MotionEvent event) {
+            if (clear.active()) return;
             int action = event.getActionMasked();
             float x = event.getX(), y = event.getY();
             tracking = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
@@ -629,9 +720,10 @@ final class NotificationStackHooks {
         }
 
         boolean expand(ViewGroup stack) {
-            if (!showing || motion.progress != 0 || swiping || !stack.isAttachedToWindow() || !stack.isShown()) return false;
+            if (!showing || clear.active() || motion.progress != 0 || swiping
+                    || !stack.isAttachedToWindow() || !stack.isShown()) return false;
             try {
-                if (currentScroll(stack, 0) != 0 || flag(dragging, stack)) return false;
+                if (currentScroll(stack, 0) != 0 || dragging(stack)) return false;
                 int delta = layout.target;
                 Object driver = scroller == null ? null : scroller.get(stack);
                 if (animateScroll != null && (driver instanceof OverScroller || driver instanceof Scroller)) {

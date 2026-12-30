@@ -103,6 +103,13 @@ public final class NotificationStackMotionTest {
     }
 
     public static void main(String[] args) {
+        // A torn frame must not reach the open endpoint before the finger.
+        for (int y = 0; y <= 160; y++) {
+            assert NotificationStackMotion.distance(y, 0, y + .1f) == y;
+            assert NotificationStackMotion.distance(380, y, y - .1f) == y;
+            assert NotificationStackMotion.distance(y, y, Float.NaN) == y;
+            assert NotificationStackMotion.distance(0, y, 0) == 0;
+        }
         settleAndRegrab();
         var layout = new NotificationStackLayout();
         assert !new NotificationStackMotion().seek(layout, 0);

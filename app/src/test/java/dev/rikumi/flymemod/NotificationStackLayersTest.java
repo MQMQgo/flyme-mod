@@ -13,6 +13,10 @@ public final class NotificationStackLayersTest {
         var b = stack.layer(third);
         var c = stack.layer(fourth);
         assert stack.layer(fourth) == c;
+        assert stack.matches(fourth, c) && !stack.matches(third, c);
+        stack.begin();
+        stack.fold(third);
+        stack.begin(); // last scan stopped after finding an interacting row
         assert !stack.folded(front) && !stack.folded(fourth);
         var render = Executors.newSingleThreadExecutor();
         try {
