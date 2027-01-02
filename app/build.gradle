@@ -13,8 +13,8 @@ android {
         applicationId 'io.github.mqmqgo.flymemod.lite'
         minSdk 26
         targetSdk 37
-        versionCode 10823
-        versionName '1.8.2-mq.21'
+        versionCode 10824
+        versionName '1.8.2-mq.22'
     }
 
     sourceSets.main {
