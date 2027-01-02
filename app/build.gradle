@@ -13,9 +13,16 @@ android {
         applicationId 'io.github.mqmqgo.flymemod.lite'
         minSdk 26
         targetSdk 37
-        versionCode 10822
-        versionName '1.8.2-mq.20'
+        versionCode 10823
+        versionName '1.8.2-mq.21'
     }
+
+    sourceSets.main {
+        res.srcDir rootProject.file('shared/about/res')
+        assets.srcDir rootProject.file('shared/about/assets')
+    }
+
+    testOptions.unitTests.includeAndroidResources = true
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -10,7 +10,7 @@ README 格式与更新要求：
 - 保留现有项目介绍、免责声明和链接；未经明确要求不得改写。
 -->
 
-[下载签名 APK 与校验文件](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.20) · [迁移和恢复说明](docs/releases/1.8.2-mq.20.md)
+[下载签名 APK 与校验文件](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.21) · [迁移和恢复说明](docs/releases/1.8.2-mq.20.md)
 
 | 独立应用 | 包名 | 使用条件 |
 | --- | --- | --- |

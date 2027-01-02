@@ -7,7 +7,7 @@
     <string name="about_codex">AI 辅助开发与测试</string>
     <string name="about_upstream">Flyme Mod 原作者</string>
     <string name="about_releases">版本与下载</string>
-    <string name="about_release_summary">当前版本 %1$s · 查看个人版更新</string>
+    <string name="about_release_summary">%1$s · 查看更新</string>
     <string name="about_sister_project">姊妹项目</string>
     <string name="about_floating_lyrics">悬浮窗歌词</string>
     <string name="about_open_source">开源组件</string>

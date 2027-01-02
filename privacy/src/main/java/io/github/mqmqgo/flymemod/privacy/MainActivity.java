@@ -4,6 +4,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Shader;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -235,16 +241,40 @@ public final class MainActivity extends Activity {
     }
 
     private void about() {
-        String text = "版本 " + BuildConfig.VERSION_NAME + "\n\n开发者\nMQMQgo · 开发与维护\nOpenAI Codex · AI 辅助开发与测试"
-                + "\nRikumi Yu · Flyme Mod 原作者\n\n基于 Flyme Mod 1.9.0 的隐私防护功能独立开发。"
-                + "无需 LSPosed，不联网，只在本机保存恢复记录。\n\n"
-                + "系统开关和组件状态通常会跨重启保留。更新系统后请重新扫描。常驻诊断服务可能需要重启后才会退出。";
-        show(new AlertDialog.Builder(this).setTitle(R.string.app_name).setMessage(text)
+        View view = getLayoutInflater().inflate(R.layout.about, null);
+        ((TextView) view.findViewById(R.id.about_version))
+                .setText(getString(R.string.about_version, BuildConfig.VERSION_NAME));
+        contributor(view.findViewById(R.id.maintainer), R.string.mqmqgo_name,
+                R.string.about_maintainer, R.drawable.mqmqgo_avatar, R.string.mqmqgo_url);
+        contributor(view.findViewById(R.id.codex), R.string.codex_name,
+                R.string.about_codex, R.drawable.codex_avatar, R.string.codex_url);
+        contributor(view.findViewById(R.id.upstream), R.string.rikumi_name,
+                R.string.about_upstream, R.drawable.rikumi_avatar, R.string.rikumi_url);
+        show(new AlertDialog.Builder(this).setTitle(R.string.app_name).setView(view)
                 .setPositiveButton("完成", null)
-                .setNegativeButton("开源许可", (d, i) -> license())
+                .setNegativeButton(R.string.about_licenses, (d, i) -> license())
                 .setNeutralButton("项目源码", (d, i) -> open(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://github.com/MQMQgo/flyme-mod/tree/personal/privacy"))))
                 .create());
+    }
+
+    private void contributor(View row, int name, int role, int avatar, int link) {
+        ImageView image = row.findViewById(R.id.symbol);
+        int size = getResources().getDimensionPixelSize(R.dimen.contributor_avatar_size);
+        image.getLayoutParams().width = image.getLayoutParams().height = size;
+        image.setBackground(null);
+        image.setPadding(0, 0, 0, 0);
+        // Draw the circle itself so that software canvases and screenshots match the hardware view.
+        Bitmap source = BitmapFactory.decodeResource(getResources(), avatar);
+        Bitmap icon = Bitmap.createScaledBitmap(source, size, size, true);
+        ShapeDrawable circle = new ShapeDrawable(new OvalShape());
+        circle.setIntrinsicWidth(size);
+        circle.setIntrinsicHeight(size);
+        circle.getPaint().setShader(new BitmapShader(icon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        image.setImageDrawable(circle);
+        ((TextView) row.findViewById(R.id.title)).setText(name);
+        ((TextView) row.findViewById(R.id.detail)).setText(role);
+        row.setOnClickListener(v -> open(new Intent(Intent.ACTION_VIEW, Uri.parse(getString(link)))));
     }
 
     void open(Intent intent) {
@@ -255,11 +285,18 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void license() {
+    private String readLicense(String fileName) throws IOException {
         try (BufferedReader input = new BufferedReader(new InputStreamReader(
-                getAssets().open("licenses/flyme-mod-MIT"), StandardCharsets.UTF_8))) {
-            String license = input.lines().collect(Collectors.joining("\n"));
-            show(new AlertDialog.Builder(this).setTitle("Flyme Mod").setMessage(license)
+                getAssets().open("licenses/" + fileName), StandardCharsets.UTF_8))) {
+            return input.lines().collect(Collectors.joining("\n"));
+        }
+    }
+
+    private void license() {
+        try {
+            String license = "Flyme Mod · Rikumi Yu\n\n" + readLicense("flyme-mod-MIT")
+                    + "\n\nLobe Icons · Codex\n\n" + readLicense("lobe-icons-MIT");
+            show(new AlertDialog.Builder(this).setTitle(R.string.about_licenses).setMessage(license)
                     .setPositiveButton("完成", null).create());
         } catch (IOException e) {
             Toast.makeText(this, "未能读取许可证", Toast.LENGTH_SHORT).show();

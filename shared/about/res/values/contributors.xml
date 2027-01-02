@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="contributor_avatar_size">40dp</dimen>
+    <string name="mqmqgo_name" translatable="false">MQMQgo</string>
+    <string name="mqmqgo_url" translatable="false">https://github.com/MQMQgo</string>
+    <string name="codex_name" translatable="false">OpenAI Codex</string>
+    <string name="codex_url" translatable="false">https://openai.com/codex/</string>
+    <string name="rikumi_name" translatable="false">Rikumi</string>
+    <string name="rikumi_url" translatable="false">https://github.com/rikumi</string>
+</resources>

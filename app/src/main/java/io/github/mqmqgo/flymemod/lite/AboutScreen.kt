@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -51,7 +55,6 @@ internal const val ABOUT_PAGE = "about"
 internal const val LICENSES_PAGE = "open_source"
 private const val PROJECT_URL = "https://github.com/MQMQgo/flyme-mod"
 private const val SOURCE_URL = "$PROJECT_URL/tree/personal"
-private const val UPSTREAM_AUTHOR = "https://github.com/rikumi"
 
 private fun openAboutLink(context: Context, url: String) {
     try {
@@ -111,21 +114,28 @@ internal fun FluixArrowRow(
 }
 
 @Composable
-private fun Contributor(name: String, role: String, initials: String, url: String) {
+private fun Contributor(
+    @StringRes name: Int,
+    @StringRes role: Int,
+    @DrawableRes avatar: Int,
+    @StringRes url: Int,
+) {
     val context = LocalContext.current
-    val color = MiuixTheme.colorScheme.primary
     FluixArrowRow(
-        title = name,
-        summary = role,
+        title = stringResource(name),
+        summary = stringResource(role),
         startAction = {
-            Box(
-                Modifier.size(40.dp).background(color.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(text = initials, style = MiuixTheme.textStyles.body1.copy(color = color))
-            }
+            Image(
+                painter = painterResource(avatar),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(dimensionResource(R.dimen.contributor_avatar_size))
+                    .clip(CircleShape)
+                    .border(0.5.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape),
+            )
         },
-        onClick = { openAboutLink(context, url) },
+        onClick = { openAboutLink(context, context.getString(url)) },
     )
 }
 
@@ -135,7 +145,6 @@ internal fun AboutScreen(
     onOpenLicenses: () -> Unit,
     onSettingsImported: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val listState = rememberScrollState()
     val overscrollOffset = remember { mutableFloatStateOf(0f) }
     Scaffold(
@@ -164,28 +173,15 @@ internal fun AboutScreen(
         ) {
             FluixSmallTitle(text = stringResource(R.string.about_developer))
             FluixCard {
-                Contributor("MQMQgo", stringResource(R.string.about_maintainer), "MQ", "https://github.com/MQMQgo")
+                Contributor(R.string.mqmqgo_name, R.string.about_maintainer, R.drawable.mqmqgo_avatar, R.string.mqmqgo_url)
                 FluixItemDivider()
-                Contributor("OpenAI Codex", stringResource(R.string.about_codex), "CX", "https://openai.com/codex/")
+                Contributor(R.string.codex_name, R.string.about_codex, R.drawable.codex_avatar, R.string.codex_url)
                 FluixItemDivider()
-                FluixArrowRow(
-                    title = "Rikumi",
-                    summary = stringResource(R.string.about_upstream),
-                    startAction = {
-                        Image(
-                            painter = painterResource(R.drawable.github_avatar),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape),
-                        )
-                    },
-                    onClick = { openAboutLink(context, UPSTREAM_AUTHOR) },
-                )
+                Contributor(R.string.rikumi_name, R.string.about_upstream, R.drawable.rikumi_avatar, R.string.rikumi_url)
             }
             Box(Modifier.height(12.dp))
             FluixCard {
-                AboutLinkRow(stringResource(R.string.about_source), SOURCE_URL, SOURCE_URL)
+                AboutLinkRow(stringResource(R.string.about_source), "MQMQgo/flyme-mod · personal", SOURCE_URL)
                 FluixItemDivider()
                 AboutLinkRow(
                     stringResource(R.string.about_releases),
@@ -195,13 +191,13 @@ internal fun AboutScreen(
                 FluixItemDivider()
                 AboutLinkRow(
                     stringResource(R.string.about_sister_project),
-                    "https://github.com/rikumi/coloros-mod",
+                    "rikumi/coloros-mod",
                     "https://github.com/rikumi/coloros-mod",
                 )
                 FluixItemDivider()
                 AboutLinkRow(
                     stringResource(R.string.about_floating_lyrics),
-                    "https://github.com/rikumi/liri",
+                    "rikumi/liri",
                     "https://github.com/rikumi/liri",
                 )
                 FluixItemDivider()
@@ -233,6 +229,7 @@ private class OpenSourceComponent(val name: String, val url: String, vararg val 
 
 private val OPEN_SOURCE_COMPONENTS = listOf(
     OpenSourceComponent("Flyme Mod · Rikumi Yu", "https://github.com/rikumi/flyme-mod", "licenses/flyme-mod-MIT"),
+    OpenSourceComponent("Lobe Icons · Codex", "https://github.com/lobehub/lobe-icons", "licenses/lobe-icons-MIT"),
     OpenSourceComponent("Miuix", "https://github.com/compose-miuix-ui/miuix", "licenses/Apache-2.0"),
     OpenSourceComponent("COUI Icons", "https://github.com/suqi8/coui", "licenses/coui-LICENSE"),
     OpenSourceComponent("AndroidX / Jetpack Compose", "https://android.googlesource.com/platform/frameworks/support/", "licenses/androidx-NOTICE", "licenses/Apache-2.0"),

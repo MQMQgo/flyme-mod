@@ -1,12 +1,16 @@
 package io.github.mqmqgo.flymemod.privacy;
 
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
@@ -183,6 +187,68 @@ public class PrivacyUiTest {
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w390dp-h860dp-xhdpi")
+    public void aboutDay() throws Exception {
+        checkAbout("about-light");
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w320dp-h680dp-night-xhdpi")
+    public void aboutNight() throws Exception {
+        checkAbout("about-dark");
+    }
+
+    private void checkAbout(String mode) throws Exception {
+        open(false);
+        activity.findViewById(R.id.about).performClick();
+        AlertDialog dialog = active();
+        TextView version = dialog.findViewById(R.id.about_version);
+        assertTrue(version.getText().toString().contains(BuildConfig.VERSION_NAME));
+        View screen = dialog.getWindow().getDecorView();
+        saveSnapshot(screen, mode, screen.getWidth(), screen.getHeight());
+        checkContributor(dialog, R.id.maintainer, "MQMQgo", R.drawable.mqmqgo_avatar, "https://github.com/MQMQgo");
+        checkContributor(dialog, R.id.codex, "OpenAI Codex", R.drawable.codex_avatar, "https://openai.com/codex/");
+        checkContributor(dialog, R.id.upstream, "Rikumi", R.drawable.rikumi_avatar, "https://github.com/rikumi");
+        assertNull(app.snapshot());
+        assertFalse(app.busy());
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        TextView licenses = active().findViewById(android.R.id.message);
+        assertTrue(licenses.getText().toString().contains("Rikumi"));
+        assertTrue(licenses.getText().toString().contains("LobeHub"));
+    }
+
+    private void checkContributor(AlertDialog dialog, int id, String name, int avatar, String link) {
+        View row = dialog.findViewById(id);
+        ImageView image = row.findViewById(R.id.symbol);
+        assertEquals(activity.dp(40), image.getWidth());
+        assertEquals(image.getWidth(), image.getHeight());
+        int size = image.getWidth();
+        Bitmap result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        image.draw(new Canvas(result));
+        Bitmap source = BitmapFactory.decodeResource(activity.getResources(), avatar);
+        assertEquals(source.getHeight(), source.getWidth());
+        Bitmap expected = Bitmap.createScaledBitmap(source, size, size, true);
+        for (int x : new int[] {size / 8, size * 7 / 8}) {
+            for (int y : new int[] {size / 8, size * 7 / 8}) {
+                assertEquals(0, Color.alpha(result.getPixel(x, y)));
+            }
+        }
+        // A JPEG can be opaque while the clipped target always has an alpha channel.
+        int inset = size / 4, width = size / 2;
+        int[] original = new int[width * width], drawn = new int[width * width];
+        expected.getPixels(original, 0, width, inset, inset, width, width);
+        result.getPixels(drawn, 0, width, inset, inset, width, width);
+        assertArrayEquals(name, original, drawn);
+        TextView title = row.findViewById(R.id.title);
+        assertEquals(name, title.getText().toString());
+        assertEquals(1, title.getLineCount());
+        assertTrue(row.performClick());
+        Intent opened = shadowOf(activity).getNextStartedActivity();
+        assertEquals(Intent.ACTION_VIEW, opened.getAction());
+        assertEquals(link, opened.getDataString());
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void day() throws Exception {
         open(false);
         snapshot("light", 390, 860);
@@ -215,6 +281,10 @@ public class PrivacyUiTest {
             TextView heading = row.findViewById(R.id.title);
             assertTrue(heading.getWidth() > 160);
         }
+        saveSnapshot(screen, mode, w, h);
+    }
+
+    private void saveSnapshot(View screen, String mode, int w, int h) throws Exception {
         Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(activity.getColor(R.color.page));

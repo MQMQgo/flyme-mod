@@ -7,7 +7,7 @@
     <string name="about_codex">AI coding and testing assistance</string>
     <string name="about_upstream">Original Flyme Mod developer</string>
     <string name="about_releases">Releases and downloads</string>
-    <string name="about_release_summary">Installed %1$s · View personal releases</string>
+    <string name="about_release_summary">%1$s · See releases</string>
     <string name="about_sister_project">Sister project</string>
     <string name="about_floating_lyrics">Floating lyrics</string>
     <string name="about_open_source">Open-source components</string>

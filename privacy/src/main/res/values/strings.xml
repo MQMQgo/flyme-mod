@@ -1,6 +1,14 @@
 <resources>
     <string name="app_name">Flyme mod 隐私防护</string>
     <string name="about">关于</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_developers">开发者</string>
+    <string name="about_maintainer">开发与维护</string>
+    <string name="about_codex">AI 辅助开发与测试</string>
+    <string name="about_upstream">Flyme Mod 原作者</string>
+    <string name="about_description">基于 Flyme Mod 1.9.0 的隐私防护功能独立开发。无需 LSPosed，不联网，只在本机保存恢复记录。</string>
+    <string name="about_reboot">重启后通常会保留系统开关和组件状态。常驻诊断服务可能需要重启才能退出。更新系统后请重新扫描。</string>
+    <string name="about_licenses">开源许可</string>
     <string name="basic">常规防护</string>
     <string name="advanced">单独设置</string>
     <string name="quick">常规防护 · %1$d 项</string>
