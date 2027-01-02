@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         String version = app.probe.version();
-        text(R.id.version, version == null ? "Flyme Mod · 未安装" : "Flyme Mod " + version);
+        text(R.id.version, version == null ? "Flyme mod 精简版 · 未安装" : "Flyme mod 精简版 " + version);
         TestNotifications sender = app.notifications;
         text(R.id.count, app.count());
         LabApp.Run run = app.active;

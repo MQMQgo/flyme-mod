@@ -55,7 +55,7 @@ public final class LabUiTest {
     private String text(int id) { return ((TextView) activity.findViewById(id)).getText().toString(); }
 
     @Test public void sendingIsIndependentOfTheModule() {
-        assertEquals("未找到 Flyme Mod", text(R.id.status));
+        assertEquals("未找到 Flyme mod 精简版", text(R.id.status));
         assertEquals("已允许", text(R.id.permission_value));
         assertEquals("高优先级", text(R.id.channel_value));
         click(R.id.send);
@@ -66,7 +66,7 @@ public final class LabUiTest {
         idle(1600);
         assertNull(app.active);
         assertEquals("通知栏 1 条", text(R.id.count));
-        assertEquals("未找到 Flyme Mod", text(R.id.status));
+        assertEquals("未找到 Flyme mod 精简版", text(R.id.status));
         click(R.id.copy);
         String report = app.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString();
         assertTrue(report.contains("已提交 1 条"));
@@ -164,7 +164,7 @@ public final class LabUiTest {
         info.applicationInfo = new ApplicationInfo();
         info.applicationInfo.packageName = info.packageName;
         info.applicationInfo.uid = 12112;
-        info.versionName = "1.8.2-mq.14";
+        info.versionName = "1.8.2-mq.20";
         shadowOf(app.getPackageManager()).installPackage(info);
     }
 

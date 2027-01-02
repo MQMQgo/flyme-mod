@@ -136,7 +136,7 @@ public final class LabApp extends Application {
         StringBuilder report = new StringBuilder("通知调试 1.0.0 · ").append(time())
                 .append("\n").append(Build.MODEL).append(" · Android ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")")
-                .append("\nFlyme Mod ").append(version == null ? "未找到" : version)
+                .append("\nFlyme mod 精简版 ").append(version == null ? "未找到" : version)
                 .append("\n通知").append(notifications.enabled() ? "允许" : "受限")
                 .append(" · 悬浮渠道 ").append(notifications.channelState(Mode.SINGLE))
                 .append(" · 堆叠渠道 ").append(notifications.channelState(Mode.PILE))

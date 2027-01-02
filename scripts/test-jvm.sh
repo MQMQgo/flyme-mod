@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-main=app/src/main/java/dev/rikumi/flymemod
-tests=app/src/test/java/dev/rikumi/flymemod
+main=app/src/main/java/io/github/mqmqgo/flymemod/lite
+tests=app/src/test/java/io/github/mqmqgo/flymemod/lite
 host=app/src/testHost/java
 cases=(CombinedShadeMode HeadsUpSignals HeadsUpStatus IconPackShape LiquidGlass NotificationBackgroundOpacity NotificationStackLayout NotificationStackMotion NotificationStackLayers NotificationStackState
        ShadeFrameCallback ShadeSwipeFrame
@@ -15,9 +15,9 @@ for name in "${cases[@]}"; do
 done
 # Deterministic frame queue and clock, compiled only by this host-side test runner.
 cases+=(RateLimitedSmoother)
-sources+=("$main/RateLimitedSmoother.java" "$host/dev/rikumi/flymemod/RateLimitedSmootherTest.java"
+sources+=("$main/RateLimitedSmoother.java" "$host/io/github/mqmqgo/flymemod/lite/RateLimitedSmootherTest.java"
           "$host/android/os/SystemClock.java" "$host/android/view/View.java")
 javac --release 17 -d "$out" "${sources[@]}"
 for name in "${cases[@]}"; do
-    java -ea -cp "$out" "dev.rikumi.flymemod.${name}Test"
+    java -ea -cp "$out" "io.github.mqmqgo.flymemod.lite.${name}Test"
 done

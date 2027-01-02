@@ -9,9 +9,9 @@ import android.os.Looper;
 
 import java.util.function.Consumer;
 
-/** Client for the signature-protected, read-only HeadsUpCheck protocol in Flyme Mod mq.13+. */
+/** Client for the signature-protected, read-only HeadsUpCheck protocol in Flyme mod 精简版 mq.20+. */
 final class GlassProbe {
-    static final String MODULE = "dev.rikumi.flymemod";
+    static final String MODULE = "io.github.mqmqgo.flymemod.lite";
     static final String PERMISSION = MODULE + ".permission.CHECK_HEADS_UP";
     static final String ACTION = MODULE + ".action.CHECK_HEADS_UP";
     static final String SYSTEM_UI = "com.android.systemui";
@@ -45,12 +45,12 @@ final class GlassProbe {
     void read(Consumer<Reading> result) {
         cancel();
         if (version() == null) {
-            result.accept(new Reading(null, Tone.INFO, "未找到 Flyme Mod", "仍可发送测试通知。玻璃检测需要安装个人版 mq.13 或更新版本。"));
+            result.accept(new Reading(null, Tone.INFO, "未找到 Flyme mod 精简版", "仍可发送测试通知。玻璃检测需要安装精简版 mq.20 或更新版本。"));
         } else if (app.getPackageManager().checkSignatures(app.getPackageName(), MODULE)
                 != PackageManager.SIGNATURE_MATCH) {
             result.accept(new Reading(null, Tone.WARNING, "模块签名不同", "当前模块和工具签名不同，只能测试通知发送。"));
         } else if (app.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
-            result.accept(new Reading(null, Tone.WARNING, "未获得检测权限", "请确认已安装相同签名的个人版 mq.13 或更新版本，再重新安装工具。"));
+            result.accept(new Reading(null, Tone.WARNING, "未获得检测权限", "请确认已安装相同签名的精简版 mq.20 或更新版本，再重新安装工具。"));
         } else {
             pending = new Request(result);
             pending.start();
@@ -68,7 +68,7 @@ final class GlassProbe {
         private final Consumer<Reading> callback;
         private final Runnable retry = this::send;
         private final Runnable timeout = () -> finish(new Reading(null, Tone.WARNING,
-                "未收到系统界面回复", "系统可能限制了直连检测。可在 Flyme Mod 中点「检查悬浮通知」使用备用通道。"));
+                "未收到系统界面回复", "系统可能限制了直连检测。可在 Flyme mod 精简版 中点「检查悬浮通知」使用备用通道。"));
 
         Request(Consumer<Reading> callback) { this.callback = callback; }
 
@@ -86,7 +86,7 @@ final class GlassProbe {
                 // The permission is required of the sender by the registered SystemUI receiver.
                 app.sendOrderedBroadcast(request, null, this, handler, Integer.MIN_VALUE, null, null);
             } catch (RuntimeException blocked) {
-                finish(new Reading(null, Tone.WARNING, "检测请求受限", "请在 Flyme Mod 中使用「检查悬浮通知」。"));
+                finish(new Reading(null, Tone.WARNING, "检测请求受限", "请在 Flyme mod 精简版 中使用「检查悬浮通知」。"));
             }
         }
 
@@ -111,7 +111,7 @@ final class GlassProbe {
 
     static Reading decode(int code) {
         if (code == -2) return new Reading(code, Tone.INFO, "正在加载设置", "系统界面已连接，请稍后重新检测。");
-        if (code == -3) return new Reading(code, Tone.WARNING, "通知液态玻璃未启用", "请在 Flyme Mod 中打开通知液态玻璃，等待设置同步。");
+        if (code == -3) return new Reading(code, Tone.WARNING, "通知液态玻璃未启用", "请在 Flyme mod 精简版 中打开通知液态玻璃，等待设置同步。");
         if (code == -4) return new Reading(code, Tone.WARNING, "绘制接口未就绪", "系统界面已连接，悬浮通知绘制接口暂不可用。");
         if (code == 0) return new Reading(code, Tone.INFO, "已连接系统界面", "尚未识别到悬浮通知。可选「5 秒后发送」，然后回到桌面。");
         int path = code & 15;

@@ -3,56 +3,18 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
-// Both variants use an explicit, persistent key; never fall back to a runner-generated key.
-def signingPropertiesFile = rootProject.file(
-        System.getenv('ANDROID_SIGNING_PROPERTIES') ?: 'signing.properties')
-def signingProperties = new Properties()
-if (!signingPropertiesFile.isFile()) {
-    throw new GradleException('Missing signing.properties. Configure signing.properties from signing.properties.example; automatic debug signing is disabled.')
-}
-signingPropertiesFile.withInputStream { signingProperties.load(it) }
-['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { key ->
-    if (!signingProperties.getProperty(key)?.trim()) {
-        throw new GradleException("Missing ${key} in signing properties")
-    }
-}
-def signingStoreFile = new File(signingProperties.getProperty('storeFile'))
-if (!signingStoreFile.isAbsolute()) {
-    signingStoreFile = new File(signingPropertiesFile.parentFile, signingProperties.getProperty('storeFile'))
-}
-if (!signingStoreFile.isFile()) {
-    throw new GradleException('Configured signing keystore does not exist')
-}
+apply from: rootProject.file('gradle/personal-signing.gradle')
 
 android {
-    namespace 'dev.rikumi.flymemod'
+    namespace 'io.github.mqmqgo.flymemod.lite'
     compileSdk 37
 
     defaultConfig {
-        applicationId 'dev.rikumi.flymemod'
+        applicationId 'io.github.mqmqgo.flymemod.lite'
         minSdk 26
         targetSdk 37
-        versionCode 10821
-        versionName '1.8.2-mq.19'
-    }
-
-    signingConfigs {
-        stable {
-            storeFile signingStoreFile
-            storePassword signingProperties.getProperty('storePassword')
-            keyAlias signingProperties.getProperty('keyAlias')
-            keyPassword signingProperties.getProperty('keyPassword')
-        }
-    }
-
-    buildTypes {
-        debug {
-            signingConfig signingConfigs.stable
-        }
-        release {
-            signingConfig signingConfigs.stable
-            minifyEnabled false
-        }
+        versionCode 10822
+        versionName '1.8.2-mq.20'
     }
 
     compileOptions {
@@ -66,6 +28,7 @@ android {
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 }
 

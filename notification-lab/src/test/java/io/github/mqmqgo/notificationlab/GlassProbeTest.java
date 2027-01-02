@@ -47,7 +47,7 @@ public final class GlassProbeTest {
     private void installModule(String signature) {
         PackageInfo info = new PackageInfo();
         info.packageName = GlassProbe.MODULE;
-        info.versionName = "1.8.2-mq.14";
+        info.versionName = "1.8.2-mq.20";
         info.applicationInfo = new ApplicationInfo();
         info.applicationInfo.packageName = info.packageName;
         info.applicationInfo.uid = 12112;

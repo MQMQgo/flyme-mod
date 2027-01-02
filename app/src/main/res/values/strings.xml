@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Flyme Mod</string>
+    <string name="app_name">Flyme mod 精简版</string>
     <string name="google_service_tile">Google 服务</string>
     <string name="google_service_enabled">已开启</string>
     <string name="google_service_disabled">已关闭</string>

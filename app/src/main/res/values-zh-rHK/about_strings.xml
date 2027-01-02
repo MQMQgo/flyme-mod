@@ -3,8 +3,11 @@
     <string name="about_title">關於</string>
     <string name="about_developer">開發者</string>
     <string name="about_source">專案原始碼</string>
-    <string name="about_feedback">問題回報</string>
-    <string name="about_feedback_summary">因工作因素，回報的問題將不定期處理</string>
+    <string name="about_maintainer">精簡版開發與維護</string>
+    <string name="about_codex">AI 輔助開發與測試</string>
+    <string name="about_upstream">Flyme Mod 原作者</string>
+    <string name="about_releases">版本與下載</string>
+    <string name="about_release_summary">目前版本 %1$s · 查看個人版更新</string>
     <string name="about_sister_project">姊妹專案</string>
     <string name="about_floating_lyrics">懸浮窗歌詞</string>
     <string name="about_open_source">開源元件</string>
