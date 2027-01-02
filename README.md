@@ -1,4 +1,4 @@
-# Flyme Mod
+# Flyme mod 精简版与隐私防护
 
 <!--
 README 格式与更新要求：
@@ -10,17 +10,25 @@ README 格式与更新要求：
 - 保留现有项目介绍、免责声明和链接；未经明确要求不得改写。
 -->
 
-> Module ID: `dev.rikumi.flymemod`
+[下载签名 APK 与校验文件](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.20) · [迁移和恢复说明](docs/releases/1.8.2-mq.20.md)
+
+| 独立应用 | 包名 | 使用条件 |
+| --- | --- | --- |
+| [Flyme mod 精简版](app) | `io.github.mqmqgo.flymemod.lite` | LSPosed |
+| [Flyme mod 隐私防护](privacy) | `io.github.mqmqgo.flymemod.privacy` | Root，机主用户 |
+| [通知调试](notification-lab) | `io.github.mqmqgo.notificationlab` | 可选，检测功能配合精简版使用 |
 
 本分支基于 [Flyme Mod](https://github.com/rikumi/flyme-mod/) 精简，保留桌面、控制中心、通知中心与状态栏功能。Wi-Fi、移动信号和电池显示交给 [FlymeDuo](https://github.com/MQMQgo/FlymeDuo)，挖孔区域的通知与充电提示交给 [FlymeIsland](https://github.com/MQMQgo/FlymeIsland)。两个模块均为可选项。
 
-[下载个人版 APK](https://github.com/MQMQgo/flyme-mod/releases/tag/v1.8.2-mq.19) · 从个人版升级可直接覆盖安装，重启手机后生效。与上游同包名，签名不同。首次从上游切换前请导出设置，卸载旧版后安装，再到 LSPosed 启用模块并检查作用域。
+**从 mq.19 及更早版本迁移**　先在旧版「关于」导出设置，再在新精简版导入并核对。停用并卸载旧版，启用新模块并确认作用域，重启手机。两个包可以同时安装，请勿同时启用。旧版仍安装时，LSPosed 仍可能显示原项目的更新。
+
+隐私防护独立安装，不需要在 LSPosed 中启用。规则来自 [Rikumi 的 Flyme Mod 1.9.0](https://github.com/rikumi/flyme-mod/tree/e13d1132bdc028248d09e2522160651054555bb6)，沿用 [MIT 许可](LICENSE)。卸载或清除应用数据前，请先在应用中恢复更改。
 
 <img width="4450" height="2499" alt="image" src="https://github.com/user-attachments/assets/62329c74-caad-49a8-96f7-553ab2faa654" />
 
 本项目为 [ColorOS Mod](https://github.com/Xposed-Modules-Repo/com.rikumi.colorosmod) 姊妹项目。
 
-**请同时给 [Xposed 模块仓库](https://github.com/Xposed-Modules-Repo/dev.rikumi.flymemod) 一个 Star！**
+**请同时给 [原作者的 Xposed 模块仓库](https://github.com/Xposed-Modules-Repo/dev.rikumi.flymemod) 一个 Star！**
 
 ## 免责声明
 
@@ -225,3 +233,22 @@ AI 产生的代码可能无法完全符合开发者预期，请在使用前自�
 - 状态栏字体字重
 - 状态栏字体等宽
 - 状态栏字间距
+
+
+## 独立应用 · Flyme mod 隐私防护
+
+### 常规防护
+
+- 系统数据上报
+- 运营商自注册
+- 统计与诊断
+- 广告与埋点
+
+### 单独设置
+
+- 后台运行限制
+- 系统与智能更新
+- 后台定位与离线查找
+- 域名拦截
+- 可选的开机挂载
+- 恢复更改
