@@ -3,8 +3,7 @@ package io.github.mqmqgo.flymemod.lite;
 /** The batch passes each tile's optical settings in the exact integer range of a float4. */
 final class LiquidGlass {
     static final int OFF = 0;
-    static final int TILE_DEFAULT_DP = 3;
-    static final int NOTIFICATION_DEFAULT_DP = 3;
+    static final int DEFAULT_DP = 3;
     static final int MAX_DP = 10;
     static final int REFRACTION_DEFAULT = 45;
     static final boolean FROST_ENABLED_DEFAULT = true;
@@ -19,12 +18,6 @@ final class LiquidGlass {
 
     static int clampPercent(int value) {
         return Math.max(0, Math.min(100, value));
-    }
-
-    static int read(SettingsSnapshot snapshot, String enabledKey, String radiusKey, int defaultDp,
-            String refractionKey) {
-        if (!snapshot.enabled(enabledKey)) return OFF;
-        return flags(snapshot.get(radiusKey, defaultDp), snapshot.get(refractionKey, REFRACTION_DEFAULT));
     }
 
     static int flags(int dp, int refraction) {

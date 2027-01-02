@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 import static io.github.mqmqgo.flymemod.lite.ModuleSettings.*;
-import static io.github.mqmqgo.flymemod.lite.NotificationGlassProfile.*;
+import static io.github.mqmqgo.flymemod.lite.GlassProfile.*;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
@@ -152,6 +152,8 @@ public class NotificationGlassTest {
     @Test public void independentOpticsAndTintsRoundTripWithoutTouchingTheControlCenter() {
         prefs.edit().putBoolean(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, true)
                 .putBoolean(EXPERIMENTAL_LIQUID_GLASS, true).putInt(TILE_GLASS_BLUR_DP, 4)
+                .putBoolean(TILE_GLASS_CUSTOM, true).putBoolean(TILE_GLASS_FROST_ENABLED, false)
+                .putInt(TILE_GLASS_FROST, 61).putInt(TILE_GLASS_WHITE, 0).putInt(TILE_GLASS_BLACK, 17)
                 .putInt(TILE_GLASS_REFRACTION, 23)
                 .putInt(SHADE.blur(), 1).putInt(SHADE.refraction(), 12).putInt(SHADE.frost(), 0)
                 .putInt(SHADE.white(), 8).putInt(SHADE.black(), 0)
@@ -171,8 +173,9 @@ public class NotificationGlassTest {
             assertEquals(0x00ffffff, fill.color(false, blur, true));
             assertEquals(0x33000000, fill.color(true, blur, true));
         }
-        assertEquals(LiquidGlass.flags(4, 23), LiquidGlass.read(snapshot, EXPERIMENTAL_LIQUID_GLASS,
-                TILE_GLASS_BLUR_DP, 3, TILE_GLASS_REFRACTION));
+        assertEquals(new TileGlass(LiquidGlass.flags(4, 23), 0x00ffffff, 0x2b000000), TileGlass.from(snapshot));
+        prefs.edit().putBoolean(TILE_GLASS_FROST_ENABLED, true).commit();
+        assertEquals(LiquidGlass.flags(4, 23, 61), TileGlass.from(read()).flags());
         prefs.edit().putBoolean(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, false).commit();
         var off = NotificationFill.from(read());
         assertEquals(0, off.popupFlags);
@@ -181,6 +184,59 @@ public class NotificationGlassTest {
         assertFalse(off.enabled(true));
         prefs.edit().putBoolean(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, true).commit();
         assertEquals(fill.popupFlags, NotificationFill.from(read()).popupFlags);
+    }
+
+    @Test public void tilesFollowOnlyTheShadeAndRetainOldExplicitZeros() {
+        assertSame(TileGlass.OFF, TileGlass.from(read()));
+        prefs.edit().putBoolean(EXPERIMENTAL_LIQUID_GLASS, true)
+                .putInt(TILE_GLASS_BLUR_DP, 0).putInt(TILE_GLASS_REFRACTION, 0).commit();
+        var initial = TileGlass.from(read());
+        assertEquals(LiquidGlass.flags(3, 45, 40), initial.flags());
+        prefs.edit().putInt(SHADE.frost(), 86).putInt(SHADE.blur(), 7)
+                .putInt(SHADE.refraction(), 24).putInt(SHADE.white(), 27).putInt(SHADE.black(), 100)
+                .putInt(POPUP.frost(), 51).putInt(POPUP.white(), 80).commit();
+        var linked = TileGlass.from(read());
+        assertEquals(LiquidGlass.flags(7, 24, 86), linked.flags());
+        assertEquals(0x45ffffff, linked.day());
+        assertEquals(0xff000000, linked.night());
+        prefs.edit().putBoolean(NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS, true).commit();
+        var notification = NotificationFill.from(read());
+        assertEquals(linked, TileGlass.from(read()));
+        assertEquals(notification.shadeFlags, linked.flags());
+        assertEquals(notification.color(false, true), linked.day());
+        assertEquals(notification.color(true, true), linked.night());
+        prefs.edit().putBoolean(TILE_GLASS_CUSTOM, true).commit();
+        assertEquals(LiquidGlass.flags(0, 0, 40), TileGlass.from(read()).flags());
+        prefs.edit().putBoolean(TILE_GLASS_FROST_ENABLED, false).commit();
+        assertEquals(8, TileGlass.from(read()).flags());
+        prefs.edit().putBoolean(TILE_GLASS_CUSTOM, false).putBoolean(SHADE.frostEnabled(), false).commit();
+        assertEquals(LiquidGlass.flags(7, 24, 0), TileGlass.from(read()).flags());
+        prefs.edit().putBoolean(EXPERIMENTAL_LIQUID_GLASS, false).commit();
+        assertSame(TileGlass.OFF, TileGlass.from(read()));
+        assertTrue(NotificationFill.from(read()).glass);
+    }
+
+    @Test public void tileOpticsUseTheSameFormAndRangesWithSeparateKeys() {
+        var glass = (SwitchItem) SettingsCatalogKt.getSETTINGS_GROUPS().get("quick_settings").stream()
+                .flatMap(group -> group.getItems().stream())
+                .filter(row -> row.getKey().equals(EXPERIMENTAL_LIQUID_GLASS)).findFirst().orElseThrow();
+        var custom = (SwitchItem) glass.getChildren().get(0);
+        assertEquals(TILE_GLASS_CUSTOM, custom.getKey());
+        assertFalse(custom.getDefaultEnabled());
+        var frost = (SwitchItem) custom.getChildren().get(0);
+        assertEquals(TILE.frostEnabled(), frost.getKey());
+        assertTrue(frost.getDefaultEnabled());
+        var controls = new ArrayList<>(frost.getChildren());
+        controls.addAll(custom.getChildren().subList(1, custom.getChildren().size()));
+        assertEquals(List.of(TILE.frost(), TILE.blur(), TILE.refraction(), TILE.white(), TILE.black()),
+                controls.stream().map(SettingsItem::getKey).toList());
+        var defaults = read();
+        for (SettingsItem item : controls) {
+            var slider = ((SliderItem) item).getSlider();
+            assertEquals(0, slider.getMin());
+            assertEquals(item.getKey().equals(TILE.blur()) ? 10 : 100, slider.getMax());
+            assertEquals(defaults.get(item.getKey(), -1), slider.getDefault());
+        }
     }
 
     @Test public void legacyImportResetsStalePopupValuesAndClampsInvalidRanges() {

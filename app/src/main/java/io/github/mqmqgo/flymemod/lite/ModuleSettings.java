@@ -99,6 +99,11 @@ public final class ModuleSettings {
     public static final String EXPERIMENTAL_LIQUID_GLASS = "experimental_liquid_glass";
     public static final String NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS = "notification_experimental_liquid_glass";
     public static final String TILE_GLASS_BLUR_DP = "tile_glass_blur_dp";
+    public static final String TILE_GLASS_CUSTOM = "tile_glass_custom";
+    public static final String TILE_GLASS_FROST_ENABLED = "tile_glass_frost_enabled";
+    public static final String TILE_GLASS_FROST = "tile_glass_frost_percent";
+    public static final String TILE_GLASS_WHITE = "tile_glass_white_percent";
+    public static final String TILE_GLASS_BLACK = "tile_glass_black_percent";
     public static final String NOTIFICATION_GLASS_BLUR_DP = "notification_glass_blur_dp";
     public static final String TILE_GLASS_REFRACTION = "tile_glass_refraction_percent";
     public static final String NOTIFICATION_GLASS_REFRACTION = "notification_glass_refraction_percent";
@@ -230,7 +235,7 @@ public final class ModuleSettings {
     public static SharedPreferences preferences(Context context) {
         SharedPreferences preferences = context.createDeviceProtectedStorageContext()
                 .getSharedPreferences(FILE, Context.MODE_PRIVATE);
-        NotificationGlassProfile.migratePopup(preferences);
+        GlassProfile.migratePopup(preferences);
         if (!preferences.contains(NETWORK_CARD_FOLD_MODE)) {
             preferences.edit().putInt(NETWORK_CARD_FOLD_MODE,
                     preferences.getBoolean(FOLD_IDLE_MEDIA, false) ? 1 : 0).commit();

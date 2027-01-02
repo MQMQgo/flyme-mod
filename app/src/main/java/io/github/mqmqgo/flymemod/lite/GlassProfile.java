@@ -3,15 +3,20 @@ package io.github.mqmqgo.flymemod.lite;
 import android.content.SharedPreferences;
 import java.util.Map;
 
-/** Shared by the settings form, provider and SystemUI so each surface reads only its own controls. */
-record NotificationGlassProfile(String blur, String refraction, String frostEnabled, String frost,
-                                String white, String black, int defaultFrost) {
-    static final NotificationGlassProfile SHADE = new NotificationGlassProfile(
+/** One set of keys and ranges for the form, provider and SystemUI. */
+record GlassProfile(String blur, String refraction, String frostEnabled, String frost,
+                    String white, String black, int defaultFrost) {
+    static final GlassProfile TILE = new GlassProfile(
+            ModuleSettings.TILE_GLASS_BLUR_DP, ModuleSettings.TILE_GLASS_REFRACTION,
+            ModuleSettings.TILE_GLASS_FROST_ENABLED, ModuleSettings.TILE_GLASS_FROST,
+            ModuleSettings.TILE_GLASS_WHITE, ModuleSettings.TILE_GLASS_BLACK,
+            LiquidGlass.SHADE_FROST_DEFAULT);
+    static final GlassProfile SHADE = new GlassProfile(
             ModuleSettings.NOTIFICATION_GLASS_BLUR_DP, ModuleSettings.NOTIFICATION_GLASS_REFRACTION,
             ModuleSettings.NOTIFICATION_GLASS_FROST_ENABLED, ModuleSettings.NOTIFICATION_GLASS_FROST,
             ModuleSettings.NOTIFICATION_GLASS_WHITE, ModuleSettings.NOTIFICATION_GLASS_BLACK,
             LiquidGlass.SHADE_FROST_DEFAULT);
-    static final NotificationGlassProfile POPUP = new NotificationGlassProfile(
+    static final GlassProfile POPUP = new GlassProfile(
             ModuleSettings.POPUP_GLASS_BLUR_DP, ModuleSettings.POPUP_GLASS_REFRACTION,
             ModuleSettings.POPUP_GLASS_FROST_ENABLED, ModuleSettings.POPUP_GLASS_FROST,
             ModuleSettings.POPUP_GLASS_WHITE, ModuleSettings.POPUP_GLASS_BLACK,
@@ -24,7 +29,7 @@ record NotificationGlassProfile(String blur, String refraction, String frostEnab
                 && prefs.contains(POPUP.white) && prefs.contains(POPUP.black)) return;
         var editor = prefs.edit();
         if (!prefs.contains(POPUP.blur)) editor.putInt(POPUP.blur,
-                LiquidGlass.clamp(prefs.getInt(SHADE.blur, LiquidGlass.NOTIFICATION_DEFAULT_DP)));
+                LiquidGlass.clamp(prefs.getInt(SHADE.blur, LiquidGlass.DEFAULT_DP)));
         if (!prefs.contains(POPUP.refraction)) editor.putInt(POPUP.refraction,
                 LiquidGlass.clampPercent(prefs.getInt(SHADE.refraction, LiquidGlass.REFRACTION_DEFAULT)));
         if (!prefs.contains(POPUP.white)) editor.putInt(POPUP.white,
@@ -35,7 +40,7 @@ record NotificationGlassProfile(String blur, String refraction, String frostEnab
     }
 
     void publish(SharedPreferences prefs, Map<String, Integer> row) {
-        row.put(blur, LiquidGlass.clamp(prefs.getInt(blur, LiquidGlass.NOTIFICATION_DEFAULT_DP)));
+        row.put(blur, LiquidGlass.clamp(prefs.getInt(blur, LiquidGlass.DEFAULT_DP)));
         row.put(refraction, LiquidGlass.clampPercent(prefs.getInt(refraction, LiquidGlass.REFRACTION_DEFAULT)));
         row.put(frostEnabled, prefs.getBoolean(frostEnabled, LiquidGlass.FROST_ENABLED_DEFAULT) ? 1 : 0);
         row.put(frost, LiquidGlass.clampPercent(prefs.getInt(frost, defaultFrost)));
@@ -47,7 +52,7 @@ record NotificationGlassProfile(String blur, String refraction, String frostEnab
         // Older backups only store the amount. Disabling frost never overwrites that amount.
         int amount = settings.enabled(frostEnabled, LiquidGlass.FROST_ENABLED_DEFAULT)
                 ? settings.get(frost, defaultFrost) : 0;
-        return LiquidGlass.flags(settings.get(blur, LiquidGlass.NOTIFICATION_DEFAULT_DP),
+        return LiquidGlass.flags(settings.get(blur, LiquidGlass.DEFAULT_DP),
                 settings.get(refraction, LiquidGlass.REFRACTION_DEFAULT), amount);
     }
 

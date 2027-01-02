@@ -29,12 +29,12 @@ final class NotificationFill {
         glass = true;
         this.lightEnabled = lightEnabled;
         this.darkEnabled = darkEnabled;
-        shadeFlags = NotificationGlassProfile.SHADE.flags(settings);
-        popupFlags = NotificationGlassProfile.POPUP.flags(settings);
-        dayColor = NotificationGlassProfile.SHADE.color(settings, false);
-        nightBlurColor = nightSolidColor = NotificationGlassProfile.SHADE.color(settings, true);
-        popupDayColor = NotificationGlassProfile.POPUP.color(settings, false);
-        popupNightColor = NotificationGlassProfile.POPUP.color(settings, true);
+        shadeFlags = GlassProfile.SHADE.flags(settings);
+        popupFlags = GlassProfile.POPUP.flags(settings);
+        dayColor = GlassProfile.SHADE.color(settings, false);
+        nightBlurColor = nightSolidColor = GlassProfile.SHADE.color(settings, true);
+        popupDayColor = GlassProfile.POPUP.color(settings, false);
+        popupNightColor = GlassProfile.POPUP.color(settings, true);
     }
 
     static NotificationFill from(SettingsSnapshot settings) {

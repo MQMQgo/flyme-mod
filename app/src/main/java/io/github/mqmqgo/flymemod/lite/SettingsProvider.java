@@ -93,6 +93,7 @@ public final class SettingsProvider extends ContentProvider {
             ModuleSettings.EMPTY_SHADE_SHRINK_FADE_ENABLED,
             ModuleSettings.COMBINED_EXPAND_SINK_ENABLED,
             ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
+            ModuleSettings.TILE_GLASS_CUSTOM,
             ModuleSettings.NOTIFICATION_EXPERIMENTAL_LIQUID_GLASS,
             ModuleSettings.NOTIFICATION_BLUR_ENABLED,
     };
@@ -142,12 +143,9 @@ public final class SettingsProvider extends ContentProvider {
         for (String key : CONTOUR_STYLES) row.put(key, ModuleSettings.contourStyle(prefs, key));
         row.put(ModuleSettings.WHITE_ACTIVE, ModuleSettings.controlCenterStyle(prefs) != 0 ? 1 : 0);
         row.put(ModuleSettings.BLUR_RADIUS, prefs.getInt(ModuleSettings.BLUR_RADIUS, ModuleSettings.BLUR_DEFAULT));
-        row.put(ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.clamp(prefs.getInt(
-                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP)));
-        row.put(ModuleSettings.TILE_GLASS_REFRACTION, LiquidGlass.clampPercent(prefs.getInt(
-                ModuleSettings.TILE_GLASS_REFRACTION, LiquidGlass.REFRACTION_DEFAULT)));
-        NotificationGlassProfile.SHADE.publish(prefs, row);
-        NotificationGlassProfile.POPUP.publish(prefs, row);
+        GlassProfile.TILE.publish(prefs, row);
+        GlassProfile.SHADE.publish(prefs, row);
+        GlassProfile.POPUP.publish(prefs, row);
         row.put(ModuleSettings.FOLDER_RADIUS, prefs.getInt(ModuleSettings.FOLDER_RADIUS, ModuleSettings.FOLDER_RADIUS_DEFAULT));
         row.put(ModuleSettings.VOLUME_FIRST_FOUR, prefs.getInt(ModuleSettings.VOLUME_FIRST_FOUR, 0));
         row.put(ModuleSettings.STATUS_BAR_CLOCK_FONT, prefs.getInt(ModuleSettings.STATUS_BAR_CLOCK_FONT, 0));

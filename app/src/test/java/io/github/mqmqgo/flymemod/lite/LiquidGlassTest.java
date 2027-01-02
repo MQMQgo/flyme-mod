@@ -1,25 +1,10 @@
 package io.github.mqmqgo.flymemod.lite;
 
 public final class LiquidGlassTest {
-    private static int read(Integer enabled, Integer dp, Integer strength, int fallbackDp) {
-        var snapshot = new SettingsSnapshot(new String[]{"enabled", "radius", "strength", "opacity"},
-                i -> switch (i) {
-                    case 0 -> enabled;
-                    case 1 -> dp;
-                    case 2 -> strength;
-                    default -> Integer.valueOf(0);
-                });
-        return LiquidGlass.read(snapshot, "enabled", "radius", fallbackDp, "strength");
-    }
-
     public static void main(String[] args) {
-        assert read(null, null, null, 3) == LiquidGlass.OFF;
-        assert read(0, 6, 45, 3) == LiquidGlass.OFF;
-        assert read(1, null, null, 3) == LiquidGlass.flags(3, 45);
-        assert read(1, 0, null, 3) == LiquidGlass.flags(0, 45);
-        assert read(1, 0, 0, 3) == 8; // refract just the rim
-        assert read(1, Integer.MIN_VALUE, Integer.MAX_VALUE, 3) == LiquidGlass.flags(0, 100);
-        assert read(1, Integer.MAX_VALUE, Integer.MIN_VALUE, 3) == LiquidGlass.flags(LiquidGlass.MAX_DP, 0);
+        assert LiquidGlass.flags(0, 0) == 8; // refract just the rim
+        assert LiquidGlass.flags(Integer.MIN_VALUE, Integer.MAX_VALUE) == LiquidGlass.flags(0, 100);
+        assert LiquidGlass.flags(Integer.MAX_VALUE, Integer.MIN_VALUE) == LiquidGlass.flags(LiquidGlass.MAX_DP, 0);
 
         // Decode the float4 exactly as the shader does, including all eight shape masks.
         for (int shape = 0; shape < 8; shape++) {

@@ -17,14 +17,14 @@ private fun contour(key: String, title: String, styleKey: String) = SwitchItem(
 
 private val tileGlass = SwitchItem(
     ModuleSettings.EXPERIMENTAL_LIQUID_GLASS, "实验性液态玻璃",
-    subtitle = "中央模糊与折射可分别调节，边缘保持折射",
-    enabledSubtitle = "点击展开或收起中央模糊与折射设置",
+    subtitle = "磁贴默认跟随通知栏的玻璃参数，开关相互独立",
+    enabledSubtitle = "点此展开或收起磁贴的玻璃设置",
     collapsibleChildren = true,
     children = listOf(
-        SliderItem("中央模糊半径", SliderSpec(ModuleSettings.TILE_GLASS_BLUR_DP,
-            LiquidGlass.TILE_DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
-        SliderItem("中央折射强度", SliderSpec(ModuleSettings.TILE_GLASS_REFRACTION,
-            LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
+        SwitchItem(ModuleSettings.TILE_GLASS_CUSTOM, "单独调节磁贴玻璃",
+            subtitle = "关闭时跟随通知栏的毛玻璃、折射与底色，保留磁贴的独立设置",
+            children = glassControls(GlassProfile.TILE),
+        ),
     ),
 )
 
@@ -33,7 +33,7 @@ private fun glassTint(key: String, default: Int) = SliderSpec(
     format = { if (it == 100) "100%（不透明）" else "$it%" },
 )
 
-private fun glassControls(profile: NotificationGlassProfile) = listOf(
+private fun glassControls(profile: GlassProfile) = listOf(
     SwitchItem(
         profile.frostEnabled(), "毛玻璃",
         subtitle = "柔化卡片背景和边缘折射，关闭后保留中央模糊",
@@ -42,7 +42,7 @@ private fun glassControls(profile: NotificationGlassProfile) = listOf(
             SliderItem("毛玻璃强度", SliderSpec(profile.frost(), profile.defaultFrost(), 0, 100, unit = "%")),
         ),
     ),
-    SliderItem("中央模糊半径", SliderSpec(profile.blur(), LiquidGlass.NOTIFICATION_DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
+    SliderItem("中央模糊半径", SliderSpec(profile.blur(), LiquidGlass.DEFAULT_DP, 0, LiquidGlass.MAX_DP)),
     SliderItem("中央折射强度", SliderSpec(profile.refraction(), LiquidGlass.REFRACTION_DEFAULT, 0, 100, unit = "%")),
     SliderItem("浅色模式泛白程度", glassTint(profile.white(), LiquidGlass.WHITE_DEFAULT)),
     SliderItem("深色模式加深程度", glassTint(profile.black(), LiquidGlass.BLACK_DEFAULT)),
@@ -54,7 +54,7 @@ private val notificationGlass = SwitchItem(
     enabledSubtitle = "点击展开或收起，通知栏和悬浮通知可分别设置",
     collapsibleChildren = true,
     children = listOf(
-        GlassProfilesItem(glassControls(NotificationGlassProfile.SHADE), glassControls(NotificationGlassProfile.POPUP)),
+        GlassProfilesItem(glassControls(GlassProfile.SHADE), glassControls(GlassProfile.POPUP)),
         CustomItem("heads_up_check") { HeadsUpCheckRow() },
     ),
 )
@@ -135,6 +135,7 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
                 ),
             ),
             SwitchItem(ModuleSettings.LIGHT, "控制中心磁贴亮色背景",
+                subtitle = "开启液态玻璃时，磁贴底色由玻璃设置控制",
                 slider = SliderSpec(
                     ModuleSettings.LIGHT_OPACITY, ModuleSettings.LIGHT_OPACITY_DEFAULT, 0, ModuleSettings.LIGHT_OPACITY_MAX,
                     unit = "%", step = 5,

@@ -216,7 +216,7 @@ public final class XposedInit extends XposedModule {
     private OutsideSmallTileLabelHooks activeOutsideSmallTileLabelHooks;
     private NetworkTileHooks activeNetworkTileHooks;
     private boolean colorOsContourEnabled;
-    private volatile int tileGlassFlags = LiquidGlass.OFF;
+    private volatile TileGlass tileGlass = TileGlass.OFF;
     private ColorOsMaterialHooks activeColorOsMaterialHooks;
     private LauncherContourHooks activeLauncherContourHooks;
     private boolean notificationContourEnabled;
@@ -1134,7 +1134,7 @@ public final class XposedInit extends XposedModule {
         }
         try {
             activeTileBackdropHooks = new TileBackdropHooks(loader, () -> tileBackgroundColorEnabled,
-                    () -> tileGlassFlags,
+                    () -> tileGlass.flags(),
                     () -> tileBackgroundSaturation / 100.0, () -> notificationBackgroundColorEnabled,
                     () -> notificationFill,
                     () -> notificationBackgroundSaturation / 100.0, () -> networkSplitStyle, activeTileCornerHooks, notificationStack,
@@ -1171,11 +1171,16 @@ public final class XposedInit extends XposedModule {
             if (activeTileBackdropHooks != null) activeTileBackdropHooks.observe(tile);
             boolean policyDisabled = chain.getArgs().size() > 1 && Boolean.TRUE.equals(chain.getArg(1));
             // Connectivity activation belongs to its icon circles, not the card surface.
-            if (hasActiveTileSurface(tile, (Integer) chain.getArg(0), policyDisabled)) {
+            int state = (Integer) chain.getArg(0);
+            if (hasActiveTileSurface(tile, state, policyDisabled)) {
                 whiteActiveTileViews.add((View) chain.getThisObject());
                 return activeTileBackgroundColor();
             }
-            return lightEnabled ? lightBackgroundColor() : chain.proceed();
+            // With native activation colors, preserve the state cue on a lit button.
+            // Connectivity has its own colored circles over a neutral card.
+            if (tileGlass.enabled() && state == 2 && !policyDisabled && !whiteActiveEnabled
+                    && !hasCircularCardActivation(tile)) return chain.proceed();
+            return tileFillEnabled() ? tileFillColor() : chain.proceed();
         };
         install(loader, "com.android.systemui.qs.tileimpl.QSTileViewImpl",
                 "getBackgroundColorForState", background, int.class, boolean.class);
@@ -1192,10 +1197,10 @@ public final class XposedInit extends XposedModule {
             lightBackgroundWrappers.put(panel, chain.getArgs().toArray());
             loadSettings(panel.getContext());
             Object result;
-            if (!lightEnabled) result = chain.proceed();
+            if (!tileFillEnabled()) result = chain.proceed();
             else {
                 Object[] args = chain.getArgs().toArray();
-                args[0] = args[1] = args[2] = lightBackgroundColor();
+                args[0] = args[1] = args[2] = tileFillColor();
                 result = chain.proceed(args);
             }
             if (activeTileBackdropHooks != null) activeTileBackdropHooks.observePanel(panel);
@@ -1208,7 +1213,7 @@ public final class XposedInit extends XposedModule {
                     View view = (View) chain.getThisObject();
                     loadSettings(view.getContext());
                     if (activeBrightnessAutoToggleHooks != null) activeBrightnessAutoToggleHooks.observeOwner(view);
-                    if (lightEnabled || whiteActiveEnabled) {
+                    if (tileFillEnabled() || whiteActiveEnabled) {
                         Object slider = view.getClass().getField("mSlider").get(view);
                         if (slider != null) tintSliderDrawable((Drawable) slider.getClass()
                                 .getMethod("getProgressDrawable").invoke(slider));
@@ -1236,7 +1241,7 @@ public final class XposedInit extends XposedModule {
                         layers.setDrawableByLayerId(android.R.id.progress, rounded);
                     }
                 }
-                if (lightEnabled || whiteActiveEnabled) tintSliderDrawable(drawable);
+                if (tileFillEnabled() || whiteActiveEnabled) tintSliderDrawable(drawable);
             }
             Object result = chain.proceed();
             if (activeTileBackdropHooks != null && isToggleSlider(slider)) activeTileBackdropHooks.observe(slider);
@@ -1273,11 +1278,11 @@ public final class XposedInit extends XposedModule {
     }
 
     private void tintSliderDrawable(Drawable drawable) {
-        if (lightEnabled && drawable instanceof LayerDrawable layers
+        if (tileFillEnabled() && drawable instanceof LayerDrawable layers
                 && layers.findDrawableByLayerId(android.R.id.background) instanceof GradientDrawable bg) {
             bg.mutate();
             if (!lightSliderBackgrounds.containsKey(bg)) lightSliderBackgrounds.put(bg, bg.getColor());
-            bg.setColor(lightBackgroundColor());
+            bg.setColor(tileFillColor());
         }
         if (whiteActiveEnabled && drawable instanceof LayerDrawable layers) {
             tintProgress(layers.findDrawableByLayerId(android.R.id.progress));
@@ -1536,11 +1541,23 @@ public final class XposedInit extends XposedModule {
         }
     }
 
-    private int lightBackgroundColor() {
-        boolean night = settingsContext != null
+    private boolean nightMode() {
+        return settingsContext != null
                 && (settingsContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                         == Configuration.UI_MODE_NIGHT_YES;
-        return Color.argb(Math.round(LightBackgroundOpacity.effective(lightBackgroundOpacity, night) * 255f / 100f), 255, 255, 255);
+    }
+
+    private int lightBackgroundColor() {
+        return Color.argb(Math.round(LightBackgroundOpacity.effective(lightBackgroundOpacity, nightMode()) * 255f / 100f), 255, 255, 255);
+    }
+
+    private boolean tileFillEnabled() {
+        return lightEnabled || tileGlass.enabled();
+    }
+
+    private int tileFillColor() {
+        TileGlass glass = tileGlass;
+        return glass.enabled() ? (nightMode() ? glass.night() : glass.day()) : lightBackgroundColor();
     }
 
     private void refreshLightBackgroundOpacity() {
@@ -1562,10 +1579,10 @@ public final class XposedInit extends XposedModule {
             }
         }
         for (Map.Entry<GradientDrawable, android.content.res.ColorStateList> entry : new ArrayList<>(lightSliderBackgrounds.entrySet())) {
-            if (lightEnabled) entry.getKey().setColor(lightBackgroundColor());
+            if (tileFillEnabled()) entry.getKey().setColor(tileFillColor());
             else entry.getKey().setColor(entry.getValue());
         }
-        if (!lightEnabled) lightSliderBackgrounds.clear();
+        if (!tileFillEnabled()) lightSliderBackgrounds.clear();
     }
 
     private int activeTileBackgroundColor() {
@@ -3147,6 +3164,7 @@ public final class XposedInit extends XposedModule {
         int previousActiveColor = customActiveColor;
         int previousLightOpacity = lightBackgroundOpacity;
         boolean previousLight = lightEnabled;
+        TileGlass previousGlass = tileGlass;
         applySystemUiSettings(snapshot);
         refreshWallpaperStartupFix();
         if (statusBarIcons != null) statusBarIcons.configure(snapshot);
@@ -3187,7 +3205,9 @@ public final class XposedInit extends XposedModule {
         if (activeThemeChanged) refreshActiveIconTheme();
         if (activeThemeChanged || (whiteActiveEnabled && previousOpacity != whiteActiveOpacity))
             refreshWhiteActiveOpacity();
-        if (previousLight != lightEnabled || (lightEnabled && previousLightOpacity != lightBackgroundOpacity)) refreshLightBackgroundOpacity();
+        if (previousGlass.enabled() != tileGlass.enabled() || previousGlass.day() != tileGlass.day()
+                || previousGlass.night() != tileGlass.night() || previousLight != lightEnabled
+                || (lightEnabled && previousLightOpacity != lightBackgroundOpacity)) refreshLightBackgroundOpacity();
         if (activeTileBackdropHooks != null) activeTileBackdropHooks.refresh();
         if (activeControlCenterForegroundHooks != null) activeControlCenterForegroundHooks.refresh();
         if (tileForegroundBrightness != null) tileForegroundBrightness.refresh();
@@ -3276,10 +3296,9 @@ public final class XposedInit extends XposedModule {
         colorOsContourEnabled = snapshot.enabled(ModuleSettings.TILES_CONTOUR);
         ContourInnerLight.setControlCenterStyle(snapshot.get(ModuleSettings.TILES_CONTOUR_STYLE,
                 ModuleSettings.CONTOUR_CLASSIC));
-        tileGlassFlags = LiquidGlass.read(snapshot, ModuleSettings.EXPERIMENTAL_LIQUID_GLASS,
-                ModuleSettings.TILE_GLASS_BLUR_DP, LiquidGlass.TILE_DEFAULT_DP, ModuleSettings.TILE_GLASS_REFRACTION);
+        tileGlass = TileGlass.from(snapshot);
         notificationFill = NotificationFill.from(snapshot);
-        ContourInnerLight.setControlCenterLiquidGlass(tileGlassFlags != LiquidGlass.OFF);
+        ContourInnerLight.setControlCenterLiquidGlass(tileGlass.enabled());
         ContourInnerLight.setNotificationLiquidGlass(notificationFill.glass);
         lightBackgroundOpacity = snapshot.bounded(ModuleSettings.LIGHT_OPACITY,
                 ModuleSettings.LIGHT_OPACITY_DEFAULT, 0, ModuleSettings.LIGHT_OPACITY_MAX);
