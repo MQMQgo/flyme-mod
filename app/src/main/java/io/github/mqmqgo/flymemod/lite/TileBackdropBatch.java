@@ -40,17 +40,16 @@ final class TileBackdropBatch {
     private static final int FLAG_HOLE = 2;
     private static final int FLAG_NOTIF = 4;
 
-    private final Field id, rect, alpha, uniforms, drawableRect, scalarMap, vectorMap;
+    private final Field id, rect, alpha, uniforms, drawableRect, vectorMap;
     private final Constructor<?> regionConstructor;
     private final Method createEffect, createDrawable, writeUniforms;
     private final Class<?> regionClass;
     private final Set<Long> tileIds;
-    private final Map<Object, Tile> tiles = new WeakHashMap<>();
-    private final Map<Object, Tile> drawableTiles = java.util.Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<Object, Tile> regionTiles = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+    final BackdropBindings bindings = new BackdropBindings();
     private boolean[] ownedFlagsBuf = new boolean[32];
-    private int[] ownedIndicesBuf = new int[32];
     private Tile[] activeTiles = new Tile[32];
+    private Rect[] activeBounds = new Rect[32];
+    private float[] activeAlpha = new float[32];
     private Object[] emittedRegionsBuf = new Object[4];
     private final Consumer<String> trace;
     private final BiConsumer<String, Throwable> log;
@@ -63,8 +62,7 @@ final class TileBackdropBatch {
     private final Map<Object, Warmup> warmups = new WeakHashMap<>();
     private final ShaderWarmupCache<CompiledProgram> programs = new ShaderWarmupCache<>();
     private BooleanSupplier requested = () -> false;
-    private volatile Object lastReadyRoot;
-    private volatile Batch lastReadyBatch;
+    private volatile Warmup lastReady;
     private boolean compilationInFlight;
 
     private final Method surfaceControl, setRegions, completed, presentFence, latchTime, applyOnDraw;
@@ -76,14 +74,8 @@ final class TileBackdropBatch {
     private final Method barState;
     private float centerFraction;
 
-    void bindTile(Object drawable, Tile tile) {
-        if (drawable != null && tile != null) drawableTiles.put(drawable, tile);
-    }
-
-    void bindRegion(Object drawable, Object region) {
-        if (drawable == null || region == null) return;
-        Tile tile = drawableTiles.get(drawable);
-        if (tile != null) regionTiles.put(region, tile);
+    void bindTile(Object drawable, Tile tile) throws IllegalAccessException {
+        bindings.attach(drawable, tile, (Rect) drawableRect.get(drawable));
     }
 
     void setRequested(BooleanSupplier requested) { this.requested = requested; }
@@ -137,10 +129,7 @@ final class TileBackdropBatch {
                         Object owner = observed.root.get();
                         if (owner != null) {
                             warmups.remove(owner);
-                            if (lastReadyRoot == owner) {
-                                lastReadyRoot = null;
-                                lastReadyBatch = null;
-                            }
+                            if (lastReady == observed) lastReady = null;
                         }
                         observed.gate.invalidate();
                         observed.phase = Phase.FAILED;
@@ -318,10 +307,7 @@ final class TileBackdropBatch {
             batch.setVec(batch.groupBounds[0], x, y, x + 1, y + 1);
             batch.setVec(batch.meta, 1f, 0.5f, 0.5f, 0.1f);
             batch.setVec(batch.mediaMeta, -1f, 0f, 0f, 0f);
-            Parcel packet = (Parcel) uniforms.get(batch.region);
-            packet.setDataSize(0);
-            packet.setDataPosition(0);
-            writeUniforms.invoke(batch.region, batch.drawable);
+            serialize(batch);
             batch.dirty = true;
             warmup.batch = batch;
             warmup.batches.clear();
@@ -503,22 +489,18 @@ final class TileBackdropBatch {
         writeUniforms.setAccessible(true);
         drawableRect = drawable.getDeclaredField("mRect");
         drawableRect.setAccessible(true);
-        scalarMap = drawable.getDeclaredField("mFloatUniforms");
-        scalarMap.setAccessible(true);
         vectorMap = drawable.getDeclaredField("mFloat4Uniforms");
         vectorMap.setAccessible(true);
     }
 
     Batch prepare(Object root) {
-        if (root != null && root == lastReadyRoot) {
-            Batch cached = lastReadyBatch;
-            if (cached != null) return cached;
-        }
+        Warmup cached = lastReady;
+        if (root != null && cached != null && cached.root.get() == root && cached.phase == Phase.READY)
+            return cached.batch;
         synchronized (this) {
             Warmup warmup = warmups.get(root);
             if (warmup != null && warmup.phase == Phase.READY && warmup.gate.ready()) {
-                lastReadyRoot = root;
-                lastReadyBatch = warmup.batch;
+                lastReady = warmup;
                 return warmup.batch;
             }
             return null;
@@ -634,8 +616,6 @@ final class TileBackdropBatch {
             if (batch == null)
                 batch = new Batch(createDrawable.invoke(root, warmup.batch.shaderId), MAX_TILES);
             batch.bounds.set(box);
-            // Some ROMs copy mRect instead of retaining the drawable's Rect.
-            ((Rect) rect.get(batch.region)).set(box);
             batch.setVec(batch.tileBox[0], box.left, box.top, box.right, box.bottom);
             batch.setVec(batch.groupBounds[0], box.left, box.top, box.right, box.bottom);
             batch.setVec(batch.tileClip[0], clip.left, clip.top, clip.right, clip.bottom);
@@ -773,30 +753,31 @@ final class TileBackdropBatch {
         if (warmup.phase == Phase.PRESENTING) return append(nativeRegions, warmup.batch.region);
         if (warmup.phase != Phase.READY || !warmup.gate.ready()) return nativeRegions;
 
-        // Collect valid owned indices (skip empty or imperceptible low-alpha tiles to keep batches minimal).
-        if (ownedIndicesBuf.length < ownedCount) {
-            ownedIndicesBuf = new int[ownedCount];
+        // Collect geometry and opacity once, including the stack's current fade.
+        if (activeTiles.length < ownedCount) {
             activeTiles = new Tile[ownedCount];
+            activeBounds = new Rect[ownedCount];
+            activeAlpha = new float[ownedCount];
         }
-        int[] ownedIndices = ownedIndicesBuf;
         int activeCount = 0;
         for (int i = 0; i < len; i++) {
             if (!ownedFlags[i]) continue;
             Object region = regions[i];
-            Rect bounds = (Rect) rect.get(region);
+            Rect snapshot = (Rect) rect.get(region);
+            BackdropBindings.Tracker tracker = bindings.resolve(region, snapshot);
+            // Source drawables carry no optical uniforms. An unbound or retired
+            // tracker must not disable the whole compositor by parsing an empty Parcel.
+            if (tracker == null) continue;
+            Rect bounds = tracker.bounds(snapshot);
             float a = alpha.getFloat(region);
             if (bounds == null || bounds.isEmpty() || a < 0.02f) continue;
-            Tile tile = regionTiles.get(region);
-            // A retained Flyme region can outlive a row skipped by dispatchDraw.
-            // Exclude it before computing the batch bounds and the number of shader slots.
-            if (tile != null) {
-                NotificationStackLayers.Layer layer = tile.stackLayer;
-                // Snapshot once. Visibility and slot alpha belong to this same composition.
-                tile.stackAlpha = layer == null ? 1f : layer.opacity();
-                if (tile.stackAlpha <= 0f) continue;
-            }
+            Tile tile = tracker.tile;
+            NotificationStackLayers.Layer layer = tile.stackLayer;
+            if (layer != null) a *= layer.opacity();
+            if (a <= 0f) continue;
             activeTiles[activeCount] = tile;
-            ownedIndices[activeCount++] = i;
+            activeBounds[activeCount] = bounds;
+            activeAlpha[activeCount++] = a;
         }
         if (activeCount == 0) return nativeRegions;
 
@@ -808,7 +789,7 @@ final class TileBackdropBatch {
             int end = Math.min(activeCount, start + MAX_TILES);
             int slotCount = end - start;
             Batch batch = batchAt(root, warmup, bIdx);
-            populateBatch(batch, regions, ownedIndices, start, slotCount);
+            populateBatch(batch, start, slotCount);
             emittedRegions[bIdx] = batch.region;
             if (bIdx == 0 && !batch.reported) {
                 batch.reported = true;
@@ -835,7 +816,7 @@ final class TileBackdropBatch {
         return result;
     }
 
-    private void populateBatch(Batch batch, Object[] regions, int[] ownedIndices, int start, int slotCount)
+    private void populateBatch(Batch batch, int start, int slotCount)
             throws ReflectiveOperationException {
         int prevLeft = batch.bounds.left, prevTop = batch.bounds.top,
                 prevRight = batch.bounds.right, prevBottom = batch.bounds.bottom;
@@ -852,18 +833,11 @@ final class TileBackdropBatch {
         int mediaSlot = -1;
 
         for (int s = 0; s < slotCount; s++) {
-            Object region = regions[ownedIndices[start + s]];
             Tile tile = activeTiles[start + s];
             activeTiles[start + s] = null;
-            if (tile == null) {
-                tile = tiles.get(region);
-                if (tile == null) {
-                    tile = new Tile((Parcel) uniforms.get(region));
-                    tiles.put(region, tile);
-                }
-            }
-            Rect bounds = (Rect) rect.get(region);
-            float tileAlpha = alpha.getFloat(region) * tile.stackAlpha;
+            Rect bounds = activeBounds[start + s];
+            activeBounds[start + s] = null;
+            float tileAlpha = activeAlpha[start + s];
             batch.bounds.union(bounds);
 
             synchronized (tile) {
@@ -975,6 +949,8 @@ final class TileBackdropBatch {
     }
 
     private void serialize(Batch batch) throws ReflectiveOperationException {
+        // Certain Flyme versions copy the drawable rect when snapshotting.
+        if (batch.regionBounds != batch.bounds) batch.regionBounds.set(batch.bounds);
         Parcel packet = (Parcel) uniforms.get(batch.region);
         packet.setDataSize(0);
         packet.setDataPosition(0);
@@ -984,7 +960,7 @@ final class TileBackdropBatch {
 
     final class Batch {
         final Object drawable, region;
-        final Rect bounds;
+        final Rect bounds, regionBounds;
         final int capacity;
         final long shaderId;
         final float[][] tileBox;
@@ -1028,6 +1004,7 @@ final class TileBackdropBatch {
                 vectors.put("p" + i, tileParam[i]);
             }
             region = regionConstructor.newInstance(drawable);
+            regionBounds = (Rect) rect.get(region);
             shaderId = id.getLong(region);
         }
 
@@ -1041,7 +1018,6 @@ final class TileBackdropBatch {
 
     static final class Tile {
         volatile NotificationStackLayers.Layer stackLayer;
-        private float stackAlpha = 1f; // Only accessed by the synchronized compositor.
 
         boolean movingGlass;
         int glassFlags = LiquidGlass.OFF;
@@ -1050,63 +1026,6 @@ final class TileBackdropBatch {
         final float[][] corners = new float[4][4], mediaClips = new float[4][4], mediaRadii = new float[4][4];
         final float[] clip = new float[4];
         final float[] hole = new float[4], holeRadii = new float[4], notificationCorners = new float[4];
-
-        Tile() {}
-
-        Tile(Parcel packet) {
-            boolean hasClip = false;
-            int cursor = packet.dataPosition();
-            try {
-                packet.setDataPosition(0);
-                for (int size = 1; size <= 4; size++) {
-                    int count = packet.readInt();
-                    for (int i = 0; i < count; i++) {
-                        String name = packet.readString();
-                        float v0 = 0, v1 = 0, v2 = 0, v3 = 0;
-                        if (size >= 1) v0 = packet.readFloat();
-                        if (size >= 2) v1 = packet.readFloat();
-                        if (size >= 3) v2 = packet.readFloat();
-                        if (size >= 4) v3 = packet.readFloat();
-                        if (name == null) continue;
-                        switch (name) {
-                            case "cornerRadius" -> radius = v0;
-                            case "smoothCorner" -> smooth = v0;
-                            case "saturationAmount" -> saturation = v0;
-                            case "brightnessBoost" -> brightnessBoost = v0;
-                            case "shapeSize" -> { width = v0; height = v1; }
-                            case "shapeClip" -> { clip[0] = v0; clip[1] = v1; clip[2] = v2; clip[3] = v3; hasClip = true; }
-                            case "clipHole" -> { hole[0] = v0; hole[1] = v1; hole[2] = v2; hole[3] = v3; }
-                            case "clipHoleRadii" -> { holeRadii[0] = v0; holeRadii[1] = v1; holeRadii[2] = v2; holeRadii[3] = v3; }
-                            case "notificationShape" -> notification = v0;
-                            case "notificationCorners" -> { notificationCorners[0] = v0; notificationCorners[1] = v1; notificationCorners[2] = v2; notificationCorners[3] = v3; }
-                            default -> {
-                                if (size == 4 && name.startsWith("mediaClip") && name.length() == 10) {
-                                    int n = name.charAt(9) - '0';
-                                    if (n >= 0 && n < 4) {
-                                        mediaClips[n][0] = v0; mediaClips[n][1] = v1; mediaClips[n][2] = v2; mediaClips[n][3] = v3;
-                                        if (v2 > v0 && v3 > v1) hasMediaClips = true;
-                                    }
-                                } else if (size == 4 && name.startsWith("mediaRadius") && name.length() == 12) {
-                                    int n = name.charAt(11) - '0';
-                                    if (n >= 0 && n < 4) {
-                                        mediaRadii[n][0] = v0; mediaRadii[n][1] = v1; mediaRadii[n][2] = v2; mediaRadii[n][3] = v3;
-                                    }
-                                } else if (name.startsWith("corner") && name.length() == 7 && size == 4) {
-                                    int n = name.charAt(6) - '0';
-                                    if (n >= 0 && n < 4) {
-                                        corners[n][0] = v0; corners[n][1] = v1; corners[n][2] = v2; corners[n][3] = v3;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } finally {
-                packet.setDataPosition(cursor);
-            }
-            if (width <= 0 || height <= 0) throw new IllegalArgumentException("Missing live tile shape size");
-            if (!hasClip) { clip[2] = width; clip[3] = height; }
-        }
     }
 
     private static String shader(int capacity) {

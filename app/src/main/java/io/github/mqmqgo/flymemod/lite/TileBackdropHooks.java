@@ -161,7 +161,7 @@ final class TileBackdropHooks {
     private final DoubleSupplier saturationAmount;
     private final BiConsumer<String, Throwable> log;
     private final Consumer<String> trace;
-    private final Method createDrawable, setFloat, setFloat2, setFloat4;
+    private final Method createDrawable;
     private final Field trackerNode;
     private final Class<?> regionArray;
     private final Field regionId, regionRect, regionAlpha;
@@ -251,9 +251,6 @@ final class TileBackdropHooks {
         Class<?> rootType = loader.loadClass("android.view.ViewRootImpl");
         createDrawable = rootType.getMethod("createFlymeEffectDrawable", long.class);
         Class<?> drawableType = loader.loadClass("com.android.internal.graphics.drawable.FlymeEffectDrawable");
-        setFloat = drawableType.getMethod("setFloatUniform", String.class, float.class);
-        setFloat2 = drawableType.getMethod("setFloat2Uniform", String.class, float.class, float.class);
-        setFloat4 = drawableType.getMethod("setFloat4Uniform", String.class, float.class, float.class, float.class, float.class);
         trackerNode = drawableType.getDeclaredField("mRenderNode"); trackerNode.setAccessible(true);
         Class<?> region = loader.loadClass("com.android.internal.graphics.drawable.FlymeEffectDrawable$FlymeEffectRegion");
         regionArray = Array.newInstance(region,0).getClass();
@@ -298,7 +295,7 @@ final class TileBackdropHooks {
         installPositionUpdateOptimization(installer);
         try {
             new BackdropSnapshotCache().install(trackerNode.getDeclaringClass().getClassLoader(),
-                    liveShaderIds, batchCompositor != null ? batchCompositor::bindRegion : null,
+                    liveShaderIds, batchCompositor != null ? batchCompositor.bindings::bind : null,
                     installer, deoptimize, log);
         } catch (ReflectiveOperationException | RuntimeException error) {
             log.accept("Cannot install backdrop snapshot cache", error);
@@ -367,6 +364,7 @@ final class TileBackdropHooks {
     }
 
     private void installPositionUpdateOptimization(HookInstaller installer) {
+        if (batchCompositor == null) return;
         try {
             Class<?> drawable = trackerNode.getDeclaringClass();
             ClassLoader loader = drawable.getClassLoader();
@@ -377,8 +375,6 @@ final class TileBackdropHooks {
             }
             if (owner == null) throw new NoSuchFieldException("Flyme effect position listener owner");
             owner.setAccessible(true);
-            Field effectId = drawable.getDeclaredField("mFlymeEffectId"); effectId.setAccessible(true);
-            Field rectangle = drawable.getDeclaredField("mRect"); rectangle.setAccessible(true);
             Field aggregator = drawable.getDeclaredField("mAggregator"); aggregator.setAccessible(true);
             Method queue = aggregator.getType().getDeclaredMethod("onRenderNodePositionChanged", long.class, Runnable.class);
             queue.setAccessible(true);
@@ -387,19 +383,21 @@ final class TileBackdropHooks {
             final Field listenerOwner = owner;
             installer.hook(listener.getName(), "positionChanged", chain -> {
                 Object target = listenerOwner.get(chain.getThisObject());
-                if (!liveShaderIds.contains(effectId.getLong(target))) return chain.proceed();
-                Rect rect = (Rect) rectangle.get(target);
+                var tracker = batchCompositor.bindings.forDrawable(target);
+                if (tracker == null) return chain.proceed();
+                long frame = (Long) chain.getArg(0);
                 int left=(Integer)chain.getArg(1), top=(Integer)chain.getArg(2);
                 int right=(Integer)chain.getArg(3), bottom=(Integer)chain.getArg(4);
 
-                queue.invoke(aggregator.get(target), (Long)chain.getArg(0), (Runnable)()->rect.set(left,top,right,bottom));
+                queue.invoke(aggregator.get(target), frame, (Runnable) () -> tracker.moved(frame, left, top, right, bottom));
                 return null;
             }, long.class, int.class, int.class, int.class, int.class);
             installer.hook(listener.getName(), "positionLost", chain -> {
                 Object target = listenerOwner.get(chain.getThisObject());
-                if (!liveShaderIds.contains(effectId.getLong(target))) return chain.proceed();
-                Rect rect = (Rect) rectangle.get(target);
-                queue.invoke(aggregator.get(target), (Long)chain.getArg(0), (Runnable)rect::setEmpty);
+                var tracker = batchCompositor.bindings.forDrawable(target);
+                if (tracker == null) return chain.proceed();
+                long frame = (Long) chain.getArg(0);
+                queue.invoke(aggregator.get(target), frame, (Runnable) () -> tracker.lost(frame));
                 return null;
             }, long.class);
             trace.accept("Live tile backdrop position optimization installed: RT-only, no UI redraw or uniform snapshot rebuild");
@@ -644,27 +642,8 @@ final class TileBackdropHooks {
             observer = null; cachedRoot.clear(); warmupObserved = false; remove(view); failed = false;
         }
         @Override public boolean onPreDraw() {
-            View view = owner.get();
-            if (view == null || retired) return true;
-            if (popup != null) {
-                update();
-                return true;
-            }
-            if (!(notification || media ? notificationsEnabled : enabled).getAsBoolean()) {
-                if (effect != null) remove(view);
-                return true;
-            }
-            if (!view.isShown()) {
-                if (effect != null && drawableRenderable) setEffectVisibility(false, 0);
-                return true;
-            }
             ShadeMotionBudget.beginFrameIfNeeded();
-            if (ShadeMotionBudget.isAnimating() && effect != null && !appliedBounds.isEmpty()
-                    && !ShadeMotionBudget.hasBudget(ShadeMotionBudget.BACKDROP_BUDGET_NANOS)) {
-                ShadeMotionBudget.markDeferred();
-                return true;
-            }
-            update();
+            update(true);
             return true;
         }
         void remove(View view) {
@@ -675,9 +654,11 @@ final class TileBackdropHooks {
                 return;
             }
             if (effect != null) {
+                if (batchCompositor != null) batchCompositor.bindings.detach(effect);
                 effect.setVisible(false,false); view.getOverlay().remove(effect);
             }
             effect = null; effectRoot.clear(); appliedBounds.setEmpty();
+            lastClipFrame = -1L;
             appliedClip.setEmpty();
             appliedHole.setEmpty();
             java.util.Arrays.fill(appliedHoleRadii,0f);
@@ -783,7 +764,9 @@ final class TileBackdropHooks {
             handOffPopup(view, popup, accepted);
         }
 
-        void update() {
+        void update() { update(false); }
+
+        private void update(boolean beforeDraw) {
             View view = owner.get();
             if (view == null || retired) return;
             if (popup != null) {
@@ -825,7 +808,11 @@ final class TileBackdropHooks {
             }
             boolean split = networkStyle.getAsInt() != 0;
             if ((networkRole == 1 && split) || (networkRole == 2 && !split)) { remove(view); return; }
-            if (failed || view.getWidth() == 0 || view.getHeight() == 0) return;
+            if (failed) return;
+            if (view.getWidth() == 0 || view.getHeight() == 0 || view.getWindowVisibility() != View.VISIBLE) {
+                hide();
+                return;
+            }
             try {
                 float alpha = view.getAlpha();
                 if (alpha <= 0f || view.getVisibility() != View.VISIBLE) {
@@ -852,6 +839,18 @@ final class TileBackdropHooks {
 
                 if (!visible || alpha <= 0f) {
                     if (effect != null) setEffectVisibility(false, 0);
+                    return;
+                }
+                boolean motion = ShadeMotionBudget.isAnimating();
+                long frame = ShadeMotionBudget.currentFrameSeq();
+                int opacity = Math.round(Math.min(1f, alpha) * 255);
+                // Never defer a reveal, a partial clip or a notification. A hidden
+                // effect still has bounds and used to stay hidden for the entire fling.
+                // RenderThread tracks translation. Update opacity even on frames
+                // where we reuse a fully visible control's unchanged shape.
+                if (beforeDraw && motion && canReuseTile(view, frame)) {
+                    setEffectVisibility(true, opacity);
+                    ShadeMotionBudget.markDeferred();
                     return;
                 }
                 Drawable background = view.getBackground();
@@ -898,28 +897,16 @@ final class TileBackdropHooks {
                     if (background != null) background.getOutline(outline);
                     if (!outline.getRect(bounds) && view.getOutlineProvider() != null)
                         view.getOutlineProvider().getOutline(view, outline);
-                    if (!outline.getRect(bounds)) { remove(view); return; }
+                    if (!outline.getRect(bounds)) { hide(); return; }
                     radius = Math.max(0, outline.getRadius());
                 }
-                if (bounds.isEmpty()) { remove(view); return; }
-                boolean motion = ShadeMotionBudget.isAnimating();
-                long frame = ShadeMotionBudget.currentFrameSeq();
-                boolean throttleClip = motion && !notification && !media && effect != null
-                        && !appliedClip.isEmpty() && lastClipFrame >= 0 && (frame - lastClipFrame) < 2;
-                if (throttleClip) {
-                    visibleBounds.set(appliedClip);
-                    ShadeMotionBudget.markDeferred();
-                } else {
-                    updateVisibleBounds(view);
-                    lastClipFrame = frame;
-                }
-                if (bounds.isEmpty() || visibleBounds.isEmpty()) {
-                    if (effect != null) setEffectVisibility(false,0);
-                    return;
-                }
+                if (bounds.isEmpty()) { hide(); return; }
+                updateVisibleBounds(view);
+                lastClipFrame = frame;
                 if (notification && !notificationExpanding.getBoolean(view))
                     intersectClip(bounds.left,notificationClipTop.getInt(view),bounds.right,
                             cachedNotificationActualHeight-notificationClipBottom.getInt(view));
+                if (bounds.isEmpty() || visibleBounds.isEmpty()) { hide(); return; }
                 if (!notification && !media && networkRole != 3 && corners != null && corners.isEnabled()) {
                     radius = corners.radius(view, bounds.width(), bounds.height());
                     smoothing = smooth ? corners.smoothing(radius, bounds.width(), bounds.height()) : 0f;
@@ -1022,7 +1009,6 @@ final class TileBackdropHooks {
                     previousRadius = radius; previousSmoothness = smoothing;
                     dataChanged = true;
                 }
-                visible = !visibleBounds.isEmpty();
                 boolean colorOn = (notification || media ? notificationColorEnabled : tileColorEnabled).getAsBoolean();
                 int glassFlags = notification || media ? notificationFill.get().shadeFlags : tileGlassFlags.getAsInt();
                 float saturation = colorOn ? (float) Math.max(0.0, Math.min(1.0,
@@ -1058,12 +1044,12 @@ final class TileBackdropHooks {
                 }
                 // populateBatch compares the final uniforms on the render thread. A change to
                 // one tile no longer locks the compositor or invalidates unrelated windows.
-                setEffectVisibility(visible,Math.round(Math.max(0f,Math.min(1f,alpha))*255));
+                setEffectVisibility(true, opacity);
                 if (dataChanged && drawableRenderable) {
                     if (!motion) effect.invalidateSelf();
                     else ShadeMotionBudget.markDeferred();
                 }
-                if (visible && alpha > 0.99f && reportedTypes.add(view.getClass().getName()))
+                if (alpha > 0.99f && reportedTypes.add(view.getClass().getName()))
                     trace.accept("Live tile backdrop compositor attached: view=" + view.getClass().getSimpleName()
                             + ", bounds=" + bounds + ", saturation=" + (1f+saturation)
                             + ", brightness=" + (1f+brightnessBoost) + ", contrast=1.0");
@@ -1072,6 +1058,22 @@ final class TileBackdropHooks {
                 log.accept("Cannot render live saturated tile backdrop", error);
             }
         }
+        private boolean canReuseTile(View view, long frame) {
+            if (notification || media || networkRole == 3 || !drawableRenderable
+                    || (previousGlassFlags != LiquidGlass.OFF && !previousMovingGlass)
+                    || !appliedHole.isEmpty() || lastClipFrame < 0) return false;
+            return appliedBounds.left == 0 && appliedBounds.top == 0
+                    && appliedBounds.right == view.getWidth() && appliedBounds.bottom == view.getHeight()
+                    && appliedClip.left == 0 && appliedClip.top == 0
+                    && appliedClip.right == appliedBounds.right && appliedClip.bottom == appliedBounds.bottom
+                    && frame - lastClipFrame <
+                            (ShadeMotionBudget.hasBudget(ShadeMotionBudget.BACKDROP_BUDGET_NANOS) ? 2 : 3);
+        }
+
+        private void hide() {
+            if (effect != null) setEffectVisibility(false, 0);
+        }
+
         private void setEffectVisibility(boolean visible,int alpha) {
             if (appliedAlpha != alpha) effect.setAlpha(alpha);
             if (appliedAlpha < 0 || appliedVisible != visible) effect.setVisible(visible,false);
