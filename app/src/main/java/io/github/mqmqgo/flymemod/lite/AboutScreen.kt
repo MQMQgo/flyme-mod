@@ -3,7 +3,6 @@ package io.github.mqmqgo.flymemod.lite
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -40,6 +39,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -58,8 +58,10 @@ private const val SOURCE_URL = "$PROJECT_URL/tree/personal"
 
 private fun openAboutLink(context: Context, url: String) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.about_cannot_open_link, Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
         Toast.makeText(context, R.string.about_cannot_open_link, Toast.LENGTH_SHORT).show()
     }
 }
@@ -121,6 +123,7 @@ private fun Contributor(
     @StringRes url: Int,
 ) {
     val context = LocalContext.current
+    val link = stringResource(url)
     FluixArrowRow(
         title = stringResource(name),
         summary = stringResource(role),
@@ -135,7 +138,7 @@ private fun Contributor(
                     .border(0.5.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape),
             )
         },
-        onClick = { openAboutLink(context, context.getString(url)) },
+        onClick = { openAboutLink(context, link) },
     )
 }
 
