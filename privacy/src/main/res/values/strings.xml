@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Flyme mod 隐私防护</string>
+    <string name="about">关于</string>
+    <string name="basic">常规防护</string>
+    <string name="advanced">单独设置</string>
+    <string name="quick">常规防护 · %1$d 项</string>
+    <string name="restore">恢复更改 · %1$d 项</string>
+    <string name="carrier_remove">改为从机主用户移除（保留数据）</string>
+    <string name="root_prompt">请在 Root 管理器中允许访问</string>
+    <string name="selection_count">%1$s · %2$d 项</string>
+    <string name="notice">卸载或清除数据前请先恢复更改。恢复记录只保存在这台手机上。</string>
+</resources>

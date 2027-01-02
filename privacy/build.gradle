@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+apply from: rootProject.file('gradle/personal-signing.gradle')
+
+android {
+    namespace 'io.github.mqmqgo.flymemod.privacy'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'io.github.mqmqgo.flymemod.privacy'
+        minSdk 30
+        targetSdk 37
+        versionCode 1
+        versionName '1.0.0'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { maxHeapSize = '1600m' }
+    }
+}
+
+// This app is pure Java. AGP adds Kotlin to app variants even without Kotlin sources.
+// Keep test dependencies (including Robolectric) on their own, unmodified classpaths.
+configurations.configureEach {
+    if (name == 'debugRuntimeClasspath' || name == 'releaseRuntimeClasspath') {
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}

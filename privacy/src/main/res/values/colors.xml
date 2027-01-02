@@ -1,0 +1,16 @@
+<resources>
+    <color name="page">#F4F6FA</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#152135</color>
+    <color name="muted">#56657A</color>
+    <color name="rule">#E9EDF4</color>
+    <color name="accent">#175DD9</color>
+    <color name="action">#1665E5</color>
+    <color name="tint">#E6EFFF</color>
+    <color name="hero_start">#FFFFFF</color>
+    <color name="hero_end">#E4EFFF</color>
+    <color name="positive">#157051</color>
+    <color name="caution">#9C4E00</color>
+    <color name="touch">#254879C8</color>
+    <color name="icon_color">#1967E6</color>
+</resources>

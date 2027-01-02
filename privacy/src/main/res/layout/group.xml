@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Line" android:background="@drawable/row" android:focusable="true"
+    android:clickable="true" android:minHeight="72dp" android:paddingVertical="13dp"
+    android:paddingStart="16dp" android:paddingEnd="12dp">
+    <ImageView android:id="@+id/symbol" android:layout_width="38dp" android:layout_height="38dp"
+        android:padding="8dp" android:importantForAccessibility="no" android:background="@drawable/pill" />
+    <LinearLayout style="@style/GroupCard" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_marginStart="12dp" android:layout_marginEnd="8dp" android:background="@null">
+        <TextView android:id="@+id/title" style="@style/Label" />
+        <TextView android:id="@+id/detail" style="@style/Caption" android:layout_marginTop="3dp" />
+    </LinearLayout>
+    <ImageView android:layout_width="18dp" android:layout_height="18dp"
+        android:importantForAccessibility="no" android:alpha="0.6" android:src="@drawable/ic_chevron" />
+</LinearLayout>

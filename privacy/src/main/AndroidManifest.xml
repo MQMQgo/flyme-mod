@@ -1,0 +1,48 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Only inspect the system packages in the local rule set. -->
+    <queries>
+        <package android:name="com.meizu.flyme.launcher" />
+        <package android:name="com.meizu.regservice" />
+        <package android:name="com.flyme.telecom.usagedata.service" />
+        <package android:name="com.meizu.commdiagnostic" />
+        <package android:name="com.meizu.logreport" />
+        <package android:name="com.meizu.dataservice" />
+        <package android:name="com.meizu.feedback" />
+        <package android:name="com.meizu.suggestion" />
+        <package android:name="com.meizu.flyme.update" />
+        <package android:name="com.qti.qcc" />
+        <package android:name="com.qualcomm.qti.devicestatisticsservice" />
+        <package android:name="com.qualcomm.qti.workloadclassifier" />
+        <package android:name="com.meizu.alphame" />
+        <package android:name="com.meizu.pps" />
+        <package android:name="com.meizu.mstore" />
+        <package android:name="com.meizu.mzsyncservice" />
+        <package android:name="com.meizu.location" />
+        <package android:name="com.meizu.cloud" />
+        <package android:name="com.android.settings" />
+        <package android:name="com.android.permissioncontroller" />
+    </queries>
+    <application
+        android:name=".PrivacyApp"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Privacy"
+        android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".HostsBootReceiver" android:exported="false" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
