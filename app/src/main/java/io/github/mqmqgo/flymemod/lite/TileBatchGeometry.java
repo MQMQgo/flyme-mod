@@ -16,12 +16,11 @@ final class TileBatchGeometry {
                 g[2] = Math.max(g[2], b[2]);
                 g[3] = Math.max(g[3], b[3]);
             }
-            // inside() expands each side by a pixel. Even an antialiasing fringe shared
-            // across groups must take the coverage path, never the first-hit shortcut.
+            // Both paths test the same half-open clip before antialiasing.
+            // Adjacent clips cannot contribute to the same pixel.
             for (int j = 0; j < i && !overlaps; j++) {
                 float[] a = boxes[j];
-                overlaps = a[0] <= b[2] + 2f && b[0] <= a[2] + 2f
-                        && a[1] <= b[3] + 2f && b[1] <= a[3] + 2f;
+                overlaps = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
             }
         }
         return overlaps;

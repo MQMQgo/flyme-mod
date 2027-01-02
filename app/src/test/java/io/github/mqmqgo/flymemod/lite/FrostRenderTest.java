@@ -39,6 +39,11 @@ public class FrostRenderTest {
 
     private static Bitmap draw(Bitmap backdrop, int dp, int refraction, int frost, int mode)
             throws ReflectiveOperationException {
+        return draw(backdrop, dp, refraction, frost, mode, true);
+    }
+
+    private static Bitmap draw(Bitmap backdrop, int dp, int refraction, int frost, int mode, boolean notification)
+            throws ReflectiveOperationException {
         var foreground = bitmap();
         foreground.setPixel(MID, MID, Color.MAGENTA);
         var shader = new RuntimeShader(TileBackdropBatch.SHADER);
@@ -50,7 +55,7 @@ public class FrostRenderTest {
         for (String key : new String[]{"g0", "b0", "c0"}) {
             shader.setFloatUniform(key, INSET, INSET, SIZE - INSET, SIZE - INSET);
         }
-        shader.setFloatUniform("p0", 32, 32, 1, 4 | LiquidGlass.flags(dp, refraction, frost));
+        shader.setFloatUniform("p0", 32, 32, 1, (notification ? 4 : 0) | LiquidGlass.flags(dp, refraction, frost));
         var paint = new Paint();
         paint.setShader(shader);
         paint.setBlendMode(BlendMode.SRC);
@@ -60,6 +65,32 @@ public class FrostRenderTest {
         Canvas.class.getMethod("setHwFeaturesInSwModeEnabled", boolean.class).invoke(canvas, true);
         canvas.drawPaint(paint);
         return out;
+    }
+
+    @Test public void restingButtonsMatchTheShadeAndMotionPreservesTheLensCenter() throws Exception {
+        var gradient = bitmap();
+        var noise = bitmap();
+        var random = new java.util.Random(518);
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                gradient.setPixel(x, y, Color.rgb(x, x, y));
+                noise.setPixel(x, y, random.nextInt() | 0xff000000);
+            }
+        }
+        for (int mode : new int[]{0, 2}) {
+            for (int frost : new int[]{0, 40, 100}) {
+                var tile = draw(noise, 4, 64, frost, mode, false);
+                assertTrue(tile.sameAs(draw(noise, 4, 64, frost, mode, true)));
+                var moving = draw(gradient, 4, 64, frost, mode + 1, false);
+                var shade = draw(gradient, 4, 64, frost, mode + 1, true);
+                assertEquals(Color.MAGENTA, moving.getPixel(MID, MID));
+                assertEquals(Color.TRANSPARENT, moving.getPixel(INSET, INSET));
+                for (int i = INSET; i < MID; i++) {
+                    assertEquals(Color.green(shade.getPixel(i, MID)), Color.green(moving.getPixel(i, MID)), 1);
+                    assertEquals(Color.blue(shade.getPixel(MID, i)), Color.blue(moving.getPixel(MID, i)), 1);
+                }
+            }
+        }
     }
 
     @Test public void frostSoftensOnlyTheBackdropEvenWithoutCentralBlur() throws Exception {

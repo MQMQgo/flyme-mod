@@ -1044,6 +1044,8 @@ final class TileBackdropHooks {
                 }
                 // populateBatch compares the final uniforms on the render thread. A change to
                 // one tile no longer locks the compositor or invalidates unrelated windows.
+                if (dataChanged && !notification && !media && networkRole != 3)
+                    tileData.gridCurve = !clipHole.isEmpty() ? -1f : smooth ? smoothing : 0f;
                 setEffectVisibility(true, opacity);
                 if (dataChanged && drawableRenderable) {
                     if (!motion) effect.invalidateSelf();
@@ -1194,6 +1196,10 @@ final class TileBackdropHooks {
             }
             if (notification && tileData.stackLayer != stackLayer) tileData.stackLayer = stackLayer;
             intersectClip(bounds.left,bounds.top,bounds.right,bounds.bottom);
+            if (!clipHole.isEmpty() && !RectF.intersects(clipHole, visibleBounds)) {
+                clipHole.setEmpty();
+                java.util.Arrays.fill(holeRadii, 0f);
+            }
             if (popup != null) {
                 intersectClip(popup.clip.left, popup.clip.top, popup.clip.right, popup.clip.bottom);
                 if (!hasTransform) toAncestor.setTranslate(offsetX, offsetY);

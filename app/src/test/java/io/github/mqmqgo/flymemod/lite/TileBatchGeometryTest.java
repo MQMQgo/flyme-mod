@@ -12,11 +12,11 @@ public final class TileBatchGeometryTest {
         }
         assert !TileBatchGeometry.update(b, 12, g);
         assert Arrays.equals(g[2], new float[]{0, 160, 350, 230});
-        b[4][1] = 72; // two 1-pixel antialiasing fringes meet across two groups
+        b[4][1] = 69.99f; // any overlap of the two visible clips requires the coverage path
         assert TileBatchGeometry.update(b, 5, g);
         assert Arrays.equals(g[1], b[4]); // slots 5-7 from the previous frame no longer count
         assert !TileBatchGeometry.update(b, 4, g);
-        b[4][1] = 72.01f;
+        b[4][1] = 70; // half-open clips may share their exact boundary
         assert !TileBatchGeometry.update(b, 5, g);
         Random random = new Random(1043);
         for (int iteration = 0; iteration < 2500; iteration++) {
@@ -26,8 +26,8 @@ public final class TileBatchGeometryTest {
                 float x = random.nextInt(600) - 100, y = random.nextInt(1100) - 200;
                 b[i] = new float[]{x, y, x + random.nextInt(170) + 1, y + random.nextInt(200) + 1};
                 for (int j = 0; j < i; j++) {
-                    overlap |= Math.max(x, b[j][0]) - 1 <= Math.min(b[i][2], b[j][2]) + 1
-                            && Math.max(y, b[j][1]) - 1 <= Math.min(b[i][3], b[j][3]) + 1;
+                    overlap |= Math.max(x, b[j][0]) < Math.min(b[i][2], b[j][2])
+                            && Math.max(y, b[j][1]) < Math.min(b[i][3], b[j][3]);
                 }
             }
             assert TileBatchGeometry.update(b, count, g) == overlap;

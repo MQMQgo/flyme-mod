@@ -50,6 +50,8 @@ final class TileBackdropBatch {
     private Tile[] activeTiles = new Tile[32];
     private Rect[] activeBounds = new Rect[32];
     private float[] activeAlpha = new float[32];
+    private final TileBatchOrder tileOrder = new TileBatchOrder();
+    private final Object[] emptyRegions;
     private Object[] emittedRegionsBuf = new Object[4];
     private final Consumer<String> trace;
     private final BiConsumer<String, Throwable> log;
@@ -477,6 +479,7 @@ final class TileBackdropBatch {
         applyOnDraw = root.getMethod("applyTransactionOnDraw", SurfaceControl.Transaction.class);
         Class<?> drawable = loader.loadClass("com.android.internal.graphics.drawable.FlymeEffectDrawable");
         regionClass = loader.loadClass(drawable.getName() + "$FlymeEffectRegion");
+        emptyRegions = (Object[]) Array.newInstance(regionClass, 0);
         createEffect = root.getMethod("createFlymeEffect", String.class);
         createDrawable = root.getMethod("createFlymeEffectDrawable", long.class);
         id = regionClass.getField("flymeEffectId");
@@ -745,7 +748,8 @@ final class TileBackdropBatch {
             }
             return regions;
         }
-        Object[] nativeRegions = (Object[]) Array.newInstance(regionClass, len - ownedCount);
+        Object[] nativeRegions = len == ownedCount ? emptyRegions
+                : (Object[]) Array.newInstance(regionClass, len - ownedCount);
         int ni = 0;
         for (int i = 0; i < len; i++) if (!ownedFlags[i]) nativeRegions[ni++] = regions[i];
         if (warmup == null) return nativeRegions;
@@ -760,6 +764,7 @@ final class TileBackdropBatch {
             activeAlpha = new float[ownedCount];
         }
         int activeCount = 0;
+        float gridCurve = 0;
         for (int i = 0; i < len; i++) {
             if (!ownedFlags[i]) continue;
             Object region = regions[i];
@@ -775,12 +780,16 @@ final class TileBackdropBatch {
             NotificationStackLayers.Layer layer = tile.stackLayer;
             if (layer != null) a *= layer.opacity();
             if (a <= 0f) continue;
+            float curve = tile.gridCurve;
+            if (curve < 0 || (gridCurve > 0 && curve > 0 && gridCurve != curve)) gridCurve = -1;
+            else if (gridCurve == 0) gridCurve = curve;
             activeTiles[activeCount] = tile;
             activeBounds[activeCount] = bounds;
             activeAlpha[activeCount++] = a;
         }
         if (activeCount == 0) return nativeRegions;
 
+        int[] order = gridCurve >= 0 ? tileOrder.plan(activeBounds, activeCount) : null;
         int batchCount = (activeCount + MAX_TILES - 1) / MAX_TILES;
         if (emittedRegionsBuf.length < batchCount) emittedRegionsBuf = new Object[batchCount];
         Object[] emittedRegions = emittedRegionsBuf;
@@ -789,7 +798,7 @@ final class TileBackdropBatch {
             int end = Math.min(activeCount, start + MAX_TILES);
             int slotCount = end - start;
             Batch batch = batchAt(root, warmup, bIdx);
-            populateBatch(batch, start, slotCount);
+            populateBatch(batch, order, start, slotCount);
             emittedRegions[bIdx] = batch.region;
             if (bIdx == 0 && !batch.reported) {
                 batch.reported = true;
@@ -816,7 +825,7 @@ final class TileBackdropBatch {
         return result;
     }
 
-    private void populateBatch(Batch batch, int start, int slotCount)
+    private void populateBatch(Batch batch, int[] order, int start, int slotCount)
             throws ReflectiveOperationException {
         int prevLeft = batch.bounds.left, prevTop = batch.bounds.top,
                 prevRight = batch.bounds.right, prevBottom = batch.bounds.bottom;
@@ -833,12 +842,12 @@ final class TileBackdropBatch {
         int mediaSlot = -1;
 
         for (int s = 0; s < slotCount; s++) {
-            Tile tile = activeTiles[start + s];
-            activeTiles[start + s] = null;
-            Rect bounds = activeBounds[start + s];
-            activeBounds[start + s] = null;
-            float tileAlpha = activeAlpha[start + s];
-            batch.bounds.union(bounds);
+            int index = order == null ? start + s : order[start + s];
+            Tile tile = activeTiles[index];
+            activeTiles[index] = null;
+            Rect bounds = activeBounds[index];
+            activeBounds[index] = null;
+            float tileAlpha = activeAlpha[index];
 
             synchronized (tile) {
                 float tileWidth = tile.width > 0f ? tile.width : Math.max(1f, bounds.width());
@@ -849,10 +858,14 @@ final class TileBackdropBatch {
                 float sy = bh / tileHeight;
                 float scale = Math.min(sx, sy);
 
-                float clipL = bounds.left + tile.clip[0] * sx;
-                float clipT = bounds.top + tile.clip[1] * sy;
-                float clipR = bounds.left + tile.clip[2] * sx;
-                float clipB = bounds.top + tile.clip[3] * sy;
+                float clipL = Math.max(bounds.left, bounds.left + tile.clip[0] * sx);
+                float clipT = Math.max(bounds.top, bounds.top + tile.clip[1] * sy);
+                float clipR = Math.min(bounds.right, bounds.left + tile.clip[2] * sx);
+                float clipB = Math.min(bounds.bottom, bounds.top + tile.clip[3] * sy);
+                // Restrict composition to the visible portion. The full box
+                // remains the lens coordinate system, even halfway through a swipe.
+                batch.bounds.union((int) Math.floor(clipL), (int) Math.floor(clipT),
+                        (int) Math.ceil(clipR), (int) Math.ceil(clipB));
 
                 boolean isNotif = tile.notification > 0.5f;
                 boolean isSmooth = tile.smooth > 0.5f && tile.radius > 0f;
@@ -919,16 +932,15 @@ final class TileBackdropBatch {
                     }
                 }
 
-                geometryChanged |= batch.setVec(batch.tileBox[s], bounds.left, bounds.top, bounds.right, bounds.bottom);
-                dirty |= batch.setVec(batch.tileClip[s], clipL, clipT, clipR, clipB);
+                dirty |= batch.setVec(batch.tileBox[s], bounds.left, bounds.top, bounds.right, bounds.bottom);
+                geometryChanged |= batch.setVec(batch.tileClip[s], clipL, clipT, clipR, clipB);
                 dirty |= batch.setVec(batch.tileParam[s], rTop, rBot, tileAlpha, (float) flags);
             }
         }
 
-        // Compare final tile rectangles, not the intermediate unions as each group grows.
-        // The serialized group bounds are entirely determined by these rectangles and count.
+        // Group tests and hit selection both use half-open visible clips.
         if (geometryChanged) {
-            batch.overlaps = TileBatchGeometry.update(batch.tileBox, slotCount, batch.groupBounds);
+            batch.overlaps = TileBatchGeometry.update(batch.tileClip, slotCount, batch.groupBounds);
             dirty = true;
         }
         if (!hasTileSat) tileSat = notifSat;
@@ -1018,6 +1030,8 @@ final class TileBackdropBatch {
 
     static final class Tile {
         volatile NotificationStackLayers.Layer stackLayer;
+        // Only disjoint controls with compatible curves and no cutout can be regrouped.
+        volatile float gridCurve = -1f;
 
         boolean movingGlass;
         int glassFlags = LiquidGlass.OFF;
@@ -1029,7 +1043,7 @@ final class TileBackdropBatch {
     }
 
     private static String shader(int capacity) {
-        StringBuilder sb = new StringBuilder(4096);
+        StringBuilder sb = new StringBuilder(16384);
         sb.append("uniform shader sksl_layer; uniform shader sksl_background;\n")
           .append("uniform float sksl_left, sksl_top, sksl_right, sksl_bottom, sksl_alpha;\n")
           .append("uniform float4 uMeta, uMediaMeta, uHoleBox, uHoleRad;\n")
@@ -1041,7 +1055,7 @@ final class TileBackdropBatch {
         }
         sb.append("""
                 bool inside(float2 p, float4 b) {
-                    return p.x >= b.x - 1.0 && p.y >= b.y - 1.0 && p.x <= b.z + 1.0 && p.y <= b.w + 1.0;
+                    return p.x >= b.x && p.y >= b.y && p.x < b.z && p.y < b.w;
                 }
                 float2 cubic(float2 a, float2 b, float2 c, float2 d, float t) {
                     float s = 1.0 - t;
@@ -1055,8 +1069,11 @@ final class TileBackdropBatch {
                     float2 q = min(p - box.xy, box.zw - p);
                     return 1.0 - smoothstep(0.99, 1.01, length(max(r - q, float2(0.0)) / r));
                 }
-                float tileMask(float2 p, float4 box, float4 clip, float4 param) {
-                    if (p.x < clip.x || p.y < clip.y || p.x >= clip.z || p.y >= clip.w) return 0.0;
+                float mediaCoverage(float2 p) {
+                    return mClip(p,uMC0,uMR0) * mClip(p,uMC1,uMR1)
+                         * mClip(p,uMC2,uMR2) * mClip(p,uMC3,uMR3);
+                }
+                float tileMask(float2 p, float4 box, float4 param) {
                     float flags = param.w;
                     float hasHole = mod(floor(flags * 0.5), 2.0);
                     if (hasHole > 0.5 && p.x >= uHoleBox.x && p.x < uHoleBox.z && p.y >= uHoleBox.y && p.y < uHoleBox.w) {
@@ -1101,22 +1118,30 @@ final class TileBackdropBatch {
                 half4 backdropPair(float2 at, float2 d) {
                     return sksl_background.eval(at + d) + sksl_background.eval(at - d);
                 }
-                half4 glassBlur(float2 p, float2 at, float radius, bool moving, bool notification, bool frosted) {
+                half4 glassBlur(float2 p, float2 at, float radius, bool moving, bool notification,
+                                bool frosted, bool compact) {
                     // Interleave directions across screen pixels to avoid repeated edges.
                     // The parabolic half-turn is anchored to the screen, with no per-frame
                     // random seed or trigonometry. 0.968 normalizes the average length.
                     float t = fract(dot(floor(p), float2(0.244140625, 0.43359375))) * 2.0 - 1.0;
                     float2 u = float2(t * (2.0 - abs(t)), 1.0 - t * t) * (0.968 * radius);
                     float2 v = float2(-u.y, u.x);
+                    if (moving && !notification) {
+                        // An equilateral triangle has the same center and mean square
+                        // radius (0.32) as the resting disk. Keep the refraction and
+                        // frost even on a control panel full of moving buttons.
+                        float2 d = 0.28284271 * u;
+                        return (sksl_background.eval(at + 2.0 * d)
+                                + backdropPair(at - d, 0.48989795 * v)) * (1.0 / 3.0);
+                    }
                     // Opposite pairs keep the centroid at the refracted point. Each
                     // group of four taps has the same radial second moment (sum of
                     // squared pair offsets = 0.64), so changing quality preserves blur.
                     half4 sum = backdropPair(at, 0.20457 * u + 0.31588 * v)
                               + backdropPair(at, 0.54621 * u - 0.44725 * v);
-                    if (moving && !notification) return sum * 0.25;
                     sum += backdropPair(at, -0.13898 * u + 0.16456 * v)
                          + backdropPair(at,  0.61634 * u + 0.46230 * v);
-                    if (moving || !notification) return sum * 0.125;
+                    if (moving || compact) return sum * 0.125;
                     sum += backdropPair(at, 0.48713 * u)
                          + backdropPair(at, -0.04720 * u + 0.63284 * v);
                     if (!frosted) return sum * (1.0 / 12.0);
@@ -1134,13 +1159,7 @@ final class TileBackdropBatch {
                     float4 hitBox = float4(0.0);
                     float hitRad = 0.0;
                     float mSlot = uMediaMeta.x;
-                    float mediaMask = 1.0;
-                    if (mSlot >= 0.0) {
-                        mediaMask = mClip(p,uMC0,uMR0) * mClip(p,uMC1,uMR1)
-                                  * mClip(p,uMC2,uMR2) * mClip(p,uMC3,uMR3);
-                    }
                     if (uMediaMeta.y < 2.0) {
-                        float4 hitClip = float4(0.0);
                         float4 hitParam = float4(0.0);
                         float slot = -1.0;
                 """);
@@ -1150,25 +1169,26 @@ final class TileBackdropBatch {
             if ((i & 3) == 0) {
                 sb.append("if (slot < 0.0 && count > ").append(i).append(".0 && inside(p, g").append(i >> 2).append(")) {\n");
             } else sb.append("else ");
-            sb.append("if (count > ").append(i).append(".0 && inside(p, b").append(i).append(")) {")
-              .append(" hitBox = b").append(i).append("; hitClip = c").append(i).append("; hitParam = p")
+            sb.append("if (count > ").append(i).append(".0 && inside(p, c").append(i).append(")) {")
+              .append(" hitBox = b").append(i).append("; hitParam = p")
               .append(i).append("; slot = ").append(i).append(".0; }\n");
             if ((i & 3) == 3 || i == capacity - 1) sb.append("}\n");
         }
         sb.append("""
                         if (slot < 0.0) return layer;
-                        cov = tileMask(p, hitBox, hitClip, hitParam);
-                        if (mSlot == slot) cov *= mediaMask;
+                        cov = tileMask(p, hitBox, hitParam);
+                        if (mSlot == slot) cov *= mediaCoverage(p);
                         hitFlags = hitParam.w;
                         hitRad = p.y < (hitBox.y + hitBox.w) * 0.5 ? hitParam.x : hitParam.y;
                     } else {
+                        float mediaMask = mSlot >= 0.0 ? mediaCoverage(p) : 1.0;
                 """);
         for (int i = 0; i < capacity; i++) {
             if ((i & 3) == 0) {
                 sb.append("if (count > ").append(i).append(".0 && inside(p, g").append(i >> 2).append(")) {\n");
             }
-            sb.append("if (cov < p").append(i).append(".z && count > ").append(i).append(".0 && inside(p, b").append(i).append(")) {")
-              .append(" float cv = tileMask(p, b").append(i).append(", c").append(i).append(", p").append(i).append(");")
+            sb.append("if (cov < p").append(i).append(".z && count > ").append(i).append(".0 && inside(p, c").append(i).append(")) {")
+              .append(" float cv = tileMask(p, b").append(i).append(", p").append(i).append(");")
               .append(" if (mSlot == ").append(i).append(".0) cv *= mediaMask;")
               .append(" if (cv > cov) { cov = cv; hitFlags = p").append(i).append(".w; hitBox = b").append(i)
               .append("; hitRad = p.y < (b").append(i).append(".y + b").append(i).append(".w) * 0.5 ? p").append(i)
@@ -1186,6 +1206,7 @@ final class TileBackdropBatch {
                     float2 samplePos = p;
                     float2 offset = float2(0.0);
                     bool moving = mod(uMediaMeta.y, 2.0) > 0.5;
+                    bool compact = false;
                     bool frosted = hitFlags >= 32768.0;
                     float blurRadius = 0.0;
                     float softness = 0.0;
@@ -1227,6 +1248,10 @@ final class TileBackdropBatch {
                             samplePos += inward * (0.60 * refractAmt * strength * (1.0 - bend));
                         }
                         float radiusDp = mod(floor(hitFlags / 16.0), 16.0);
+                        float frost = floor(hitFlags / 32768.0) * 0.01;
+                        // Both profiles use the same disk. On small controls with a
+                        // moderate spread, eight taps are enough even at rest.
+                        compact = max(halfSize.x, halfSize.y) <= 48.0 * dens && radiusDp <= 5.0 && frost <= 0.50;
                         if (depth > blurStart && radiusDp > 0.0) {
                             // Feather sample spread and weight together. Keep the
                             // original 0..3 dp profile, extending the taper up to
@@ -1240,7 +1265,6 @@ final class TileBackdropBatch {
                             // Blur around the bent sample even at the outermost pixel.
                             // Narrow the disk at the rim so the curve stays visible, then
                             // match the original spread inside. Coverage and text stay sharp.
-                            float frost = floor(hitFlags / 32768.0) * 0.01;
                             // Let the rim grow more slowly at high settings (up to 35% of
                             // lensH) to avoid grain while swiping with the smaller kernel.
                             float rimScale = 0.70 / (1.0 + frost);
@@ -1261,7 +1285,7 @@ final class TileBackdropBatch {
                         }
                     }
                     if (softness > 0.0) {
-                        half4 blurred = glassBlur(p, samplePos, blurRadius, moving, isNotif > 0.5, frosted);
+                        half4 blurred = glassBlur(p, samplePos, blurRadius, moving, isNotif > 0.5, frosted, compact);
                         bg = mix(bg, blurred, softness);
                     }
                     half3 rgb = min(bg.rgb, half3(bg.a));
