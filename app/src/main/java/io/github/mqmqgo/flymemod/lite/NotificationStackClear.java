@@ -24,6 +24,8 @@ final class NotificationStackClear {
 
     boolean active() { return start >= 0; }
 
+    boolean fading() { return fading >= 0; }
+
     boolean hold(boolean clearing, boolean animating, long now) {
         if (clearing) {
             begin(now);

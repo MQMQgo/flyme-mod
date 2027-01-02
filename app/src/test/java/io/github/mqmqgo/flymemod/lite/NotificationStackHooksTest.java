@@ -168,7 +168,7 @@ public class NotificationStackHooksTest {
         frame(0);
         stack.mIsBeingDragged = true;
         scroll(36);
-        frame(16);
+        for (int i = 0; i < 6; i++) frame(16);
         float partial = glass(3);
         assertTrue(partial > 0 && partial < 1);
         View header = new View(stack.getContext());
@@ -179,9 +179,73 @@ public class NotificationStackHooksTest {
         frame(200);
         assertEquals(partial, glass(3), 0);
         stack.mIsBeingDragged = false;
-        frame(16);
-        frame(200);
+        for (int i = 0; i < 15; i++) frame(16);
         assertEquals(1, glass(3), 0);
+    }
+
+    @Test public void flingAndReturnUseTheSameCapWithoutSlowingNativeScroll() throws Throwable {
+        for (int status : new int[]{0, 1}) {
+            stack.mStatusBarState = status;
+            frame(0);
+            scroll(220);
+            for (int i = 1; i <= 11; i++) {
+                frame(16);
+                assertEquals(Math.min(1, i * .1f), glass(3), .001f);
+                assertEquals(220, stack.mOwnScrollY);
+                assertEquals(80, rows[2].getY(), 0);
+            }
+            scroll(0);
+            for (int i = 1; i <= 11; i++) {
+                frame(16);
+                assertEquals(Math.max(0, 1 - i * .1f), glass(3), .001f);
+                assertEquals(0, stack.mOwnScrollY);
+                assertEquals(300, rows[2].getY(), 0);
+            }
+            assertEquals(3, drawn);
+        }
+    }
+
+    @Test public void liveSpeedChangeDoesNotRestartOrFold() throws Throwable {
+        frame(0);
+        scroll(200);
+        frame(16);
+        assertEquals(.1f, glass(3), .001f);
+        String[] keys = {ModuleSettings.NOTIFICATION_STACK, ModuleSettings.NOTIFICATION_STACK_LIMIT,
+                ModuleSettings.NOTIFICATION_STACK_SPEED};
+        var slow = new SettingsSnapshot(keys, i -> i == 2 ? 50 : 1);
+        controller.configure(slow, NotificationFill.from(slow));
+        frame(16);
+        assertEquals(.15f, glass(3), .001f);
+        scroll(0);
+        frame(16);
+        assertEquals(.1f, glass(3), .001f);
+        var off = new SettingsSnapshot(keys, i -> i == 1 ? 0 : 1);
+        controller.configure(off, NotificationFill.from(off));
+        scroll(200);
+        frame(8);
+        assertEquals(1, glass(3), 0);
+    }
+
+    @Test public void stackSpeedSwitchRetainsTheLimitAcrossBackup() throws Exception {
+        var context = stack.getContext();
+        var prefs = ModuleSettings.preferences(context);
+        var provider = Robolectric.buildContentProvider(SettingsProvider.class)
+                .create(ModuleSettings.URI.getAuthority()).get();
+        for (int raw : new int[]{0, 130, 300}) {
+            prefs.edit().putInt(ModuleSettings.NOTIFICATION_STACK_SPEED, raw)
+                    .putBoolean(ModuleSettings.NOTIFICATION_STACK_LIMIT, false).commit();
+            var backup = SettingsBackup.INSTANCE;
+            var bytes = backup.encode(context).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            prefs.edit().clear().commit();
+            backup.restore(context, backup.decode(new java.io.ByteArrayInputStream(bytes)));
+            try (var cursor = provider.query(ModuleSettings.URI, null, null, null, null)) {
+                assertTrue(cursor.moveToFirst());
+                var snapshot = new SettingsSnapshot(cursor.getColumnNames(), cursor::getInt);
+                assertFalse(snapshot.enabled(ModuleSettings.NOTIFICATION_STACK_LIMIT, true));
+                assertEquals(NotificationStackMotion.clampSpeed(raw),
+                        snapshot.get(ModuleSettings.NOTIFICATION_STACK_SPEED, -1));
+            }
+        }
     }
 
     @Test public void clearingPartwayThroughLockscreenGestureNeverRunsTheIdleReveal() throws Throwable {

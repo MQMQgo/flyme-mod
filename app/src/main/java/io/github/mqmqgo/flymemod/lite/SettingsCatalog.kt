@@ -310,6 +310,15 @@ internal val SETTINGS_GROUPS: Map<String, List<SettingsGroup>> = mapOf(
             SwitchItem(ModuleSettings.NOTIFICATION_STACK, "通知堆叠",
                 subtitle = "只堆叠底部放不下的通知，轻点或上滑展开",
                 children = listOf(
+                    SwitchItem(ModuleSettings.NOTIFICATION_STACK_LIMIT, "限制堆叠动画速度",
+                        subtitle = "只限制展开和收拢，列表滚动仍跟手",
+                        enabledSubtitle = "点此调节速度上限，100% 时完整展开最快需 ${NotificationStackMotion.FULL_TRAVEL_MS} 毫秒",
+                        defaultEnabled = true,
+                        slider = SliderSpec(
+                            ModuleSettings.NOTIFICATION_STACK_SPEED, NotificationStackMotion.DEFAULT_SPEED,
+                            NotificationStackMotion.MIN_SPEED, NotificationStackMotion.MAX_SPEED, unit = "%", step = 10,
+                        ),
+                    ),
                     SwitchItem(ModuleSettings.NOTIFICATION_STACK_ALL, "整组沉底",
                         subtitle = "仅在解锁后的通知中心生效，滑块调节整组通知的堆叠起点",
                         slider = SliderSpec(

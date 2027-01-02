@@ -79,27 +79,69 @@ public final class NotificationStackMotionTest {
         var rows = list(559, 16, 140, 140, 140, 140, 140, 140);
         assert layout.arrange(rows, 0, 1.5f, 180, false, 1095, 0, 360);
         var motion = new NotificationStackMotion();
-        assert motion.update(layout, 32, true, 0);
+        assert motion.update(layout, 32, true, 0, 0);
         float held = motion.progress;
-        assert motion.update(layout, 32, true, 10000) && !motion.settling;
+        assert motion.update(layout, 32, true, 10000, 0) && !motion.settling;
         near(motion.progress, held);
-        assert motion.update(layout, 32, false, 10008) && motion.settling;
-        assert motion.update(layout, 32, false, 10038);
+        assert motion.update(layout, 32, false, 10008, 0) && motion.settling;
+        assert motion.update(layout, 32, false, 10038, 0);
         near(motion.progress, held);
-        assert motion.update(layout, 32, false, 10105);
+        assert motion.update(layout, 32, false, 10105, 0);
         float half = motion.progress;
         assert half > held && half < 1;
-        assert motion.update(layout, 32, true, 10106) && !motion.settling;
+        assert motion.update(layout, 32, true, 10106, 0) && !motion.settling;
         near(motion.progress, half);
-        assert motion.update(layout, 25, true, 10124) && motion.progress < half;
-        assert motion.update(layout, 25, false, 10125);
-        assert !motion.update(layout, 25, false, 10300);
+        assert motion.update(layout, 25, true, 10124, 0) && motion.progress < half;
+        assert motion.update(layout, 25, false, 10125, 0);
+        assert !motion.update(layout, 25, false, 10300, 0);
         assert !motion.settling && motion.content == 1;
-        assert !motion.update(layout, 25, true, 10320);
-        assert motion.update(layout, 12, true, 10340);
-        assert motion.update(layout, 0, true, 10360) && motion.content == 0;
-        assert motion.update(layout, 32, true, 10368);
+        assert !motion.update(layout, 25, true, 10320, 0);
+        assert motion.update(layout, 12, true, 10340, 0);
+        assert motion.update(layout, 0, true, 10360, 0) && motion.content == 0;
+        assert motion.update(layout, 32, true, 10368, 0);
         near(motion.progress, held);
+    }
+
+    private static void speedLimit() {
+        var layout = new NotificationStackLayout();
+        var rows = list(80, 10, 100, 100, 100, 100, 100, 100);
+        assert layout.arrange(rows, 0, 1, 180, false, 430, 0, 400);
+        assert NotificationStackMotion.clampSpeed(Integer.MIN_VALUE) == 50;
+        assert NotificationStackMotion.clampSpeed(Integer.MAX_VALUE) == 200;
+        for (int hz : new int[]{60, 90, 120, 144}) {
+            for (int speed : new int[]{50, 100, 200}) {
+                var motion = new NotificationStackMotion();
+                int duration = 16000 / speed;
+                long now = 0;
+                assert motion.update(layout, 0, false, now, speed);
+                for (int direction : new int[]{1, -1}) {
+                    long start = now;
+                    for (int frame = 1; now - start < duration + 20; frame++) {
+                        now = start + Math.round(frame * 1000f / hz);
+                        int distance = direction == 1 ? 999 : 0;
+                        motion.update(layout, distance, false, now, speed);
+                        float fraction = Math.min(1, (now - start) / (float) duration);
+                        float expected = direction == 1 ? fraction : 1 - fraction;
+                        near(motion.progress, expected);
+                        near(motion.content, expected);
+                    }
+                    assert !motion.settling;
+                }
+                // A pause, a second draw on the same vsync, and an immediate reversal.
+                now += 2000;
+                assert motion.update(layout, 500, true, now, speed);
+                near(motion.progress, 32f / duration);
+                assert motion.update(layout, 0, true, now, speed);
+                near(motion.progress, 32f / duration);
+                assert motion.update(layout, 0, true, now + 8, speed);
+                near(motion.progress, 24f / duration);
+                near(motion.content, 24f / duration);
+                motion.reset();
+                assert !motion.awayFromRest() && !motion.settling;
+                assert motion.update(layout, 0, true, now + 9, speed);
+                assert !motion.update(layout, 500, true, now + 10, 0);
+            }
+        }
     }
 
     public static void main(String[] args) {
@@ -111,6 +153,7 @@ public final class NotificationStackMotionTest {
             assert NotificationStackMotion.distance(0, y, 0) == 0;
         }
         settleAndRegrab();
+        speedLimit();
         var layout = new NotificationStackLayout();
         assert !new NotificationStackMotion().seek(layout, 0);
         for (int n = 4; n <= 7; n++) {

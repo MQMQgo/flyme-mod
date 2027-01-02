@@ -31,6 +31,8 @@ public final class ModuleSettings {
     }
 
     public static final String NOTIFICATION_STACK = "notification_stack";
+    public static final String NOTIFICATION_STACK_LIMIT = "notification_stack_limit_speed";
+    public static final String NOTIFICATION_STACK_SPEED = "notification_stack_max_speed_percent";
     public static final String NOTIFICATION_STACK_ALL = "notification_stack_all";
     public static final String NOTIFICATION_STACK_ANCHOR = "notification_stack_anchor_dp";
     public static final String SECONDARY_EXPANSION_FIX = "combined_secondary_expansion_fix";

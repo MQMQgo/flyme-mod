@@ -41,6 +41,7 @@ final class NotificationStackHooks {
     private final WeakHashMap<ViewGroup, Frame> frames = new WeakHashMap<>();
     private boolean enabled, failed, sinkAll, glass;
     private int anchorDp = NotificationStackLayout.DEFAULT_DP;
+    private int speed = NotificationStackMotion.DEFAULT_SPEED;
     private int dayColor, nightColor;
 
     NotificationStackHooks(ClassLoader loader, Consumer<Context> settings, BooleanSupplier centerOpen,
@@ -294,13 +295,17 @@ final class NotificationStackHooks {
                 NotificationStackLayout.MIN_DP, NotificationStackLayout.MAX_DP);
         int day = fill.enabled(false) ? fill.color(false, true) : 0xbce8ebef;
         int night = fill.enabled(true) ? fill.color(true, true) : 0xc5323640;
+        int nextSpeed = snapshot.enabled(ModuleSettings.NOTIFICATION_STACK_LIMIT, true)
+                ? NotificationStackMotion.clampSpeed(snapshot.get(ModuleSettings.NOTIFICATION_STACK_SPEED,
+                        NotificationStackMotion.DEFAULT_SPEED)) : 0;
         boolean layoutChanged = next != enabled || dp != anchorDp || all != sinkAll;
-        if (!layoutChanged && glass == fill.glass && day == dayColor && night == nightColor) return;
+        if (!layoutChanged && glass == fill.glass && day == dayColor && night == nightColor && speed == nextSpeed) return;
+        speed = nextSpeed;
         glass = fill.glass;
         dayColor = day;
         nightColor = night;
         if (!layoutChanged) {
-            // A tint change should not fold the stack during an ongoing drag.
+            // Tint or speed adjustments should not fold the stack during a drag.
             if (enabled) for (ViewGroup stack : frames.keySet()) if (stack != null) stack.invalidate();
             return;
         }
@@ -428,6 +433,7 @@ final class NotificationStackHooks {
                 return false;
             }
             long now = AnimationUtils.currentAnimationTimeMillis();
+            boolean wasClearing = clear.fading();
             if (clear.hold(removing, clear.active() && !removing && flag(animating, stack), now)) {
                 // Keep both the Canvas mask and retained glass at the last
                 // displayed progress. Never replay the expansion as rows exit.
@@ -436,6 +442,8 @@ final class NotificationStackHooks {
                 if (!removing || (showing && edgeAlpha > 0)) stack.postInvalidateOnAnimation();
                 return showing;
             }
+            // Removed rows must never lend their projection to the surviving list.
+            if (wasClearing) reset();
             edgeAlpha = 1;
             showing = false;
             int previousRange = buttonRange;
@@ -453,7 +461,9 @@ final class NotificationStackHooks {
             boolean held = tracking || dragging(stack);
             boolean moving = swiping || scroll != 0 || ambientY != 0 || held;
             int range = (int) number(scrollRange != null ? scrollRange : maxScroll, stack, 0);
-            if (moving) {
+            // Scroll may already be zero while the final backs are still folding.
+            // Keep the same row identities and opacity until that projection finishes.
+            if (moving || (speed > 0 && layout.folded() && motion.awayFromRest())) {
                 // A temporary zero range (button hiding or shelf relayout) must
                 // not discard the travel distance measured at rest.
                 int distance = scroll;
@@ -466,6 +476,7 @@ final class NotificationStackHooks {
                 if (Float.isFinite(limit)) movingRange(stack, distance, range, limit);
                 else if (held && layout.folded()) buttonRange = previousRange;
                 if (!project(stack, distance, held, now)) return false;
+                if (!moving && !motion.awayFromRest()) return arrange(stack, state, locked, range, limit, now);
                 layers.reveal(motion.content);
                 return true;
             }
@@ -475,6 +486,7 @@ final class NotificationStackHooks {
         boolean arrange(ViewGroup stack, Object state, boolean locked, int range, float limit, long now)
                 throws ReflectiveOperationException {
             layout.clear();
+            motion.reset();
             if (range <= 2 && !Float.isFinite(limit)) return false;
             layers.begin();
             int count = 0, shelfCount = 0;
@@ -538,7 +550,7 @@ final class NotificationStackHooks {
         }
 
         boolean project(ViewGroup stack, int distance, boolean held, long now) throws ReflectiveOperationException {
-            if (!layout.folded() || !motion.update(layout, distance, held, now)) return false;
+            if (!layout.folded() || !motion.update(layout, distance, held, now, speed)) return false;
             View lead = front == null ? null : front.get();
             if (lead == null || lead.getParent() != stack || lead.getWidth() <= 0) return false;
             int shift = 0;
