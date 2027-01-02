@@ -1987,8 +1987,11 @@ public final class XposedInit extends XposedModule {
                 boolean wasOpen = controlCenterExpandedFraction > .01f;
                 controlCenterExpandedFraction = ((Number) chain.getArg(0)).floatValue();
                 Object result = chain.proceed();
-                if (notificationStack != null && wasOpen != (controlCenterExpandedFraction > .01f))
-                    notificationStack.centerChanged();
+                boolean open = controlCenterExpandedFraction > .01f;
+                if (wasOpen != open) {
+                    if (notificationStack != null) notificationStack.centerChanged();
+                    if (!open && activeTileBackdropHooks != null) activeTileBackdropHooks.onCenterClosed();
+                }
                 return result;
             }, float.class);
         } catch (RuntimeException | LinkageError ignored) {}

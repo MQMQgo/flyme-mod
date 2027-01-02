@@ -4,7 +4,6 @@ import android.content.res.Configuration;
 import android.graphics.Outline;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.RenderNode;
 import android.graphics.drawable.Drawable;
@@ -532,6 +531,19 @@ final class TileBackdropHooks {
         schedulePrewarmAttach();
     }
 
+    // The framework's pre-draw snapshot can run before a returning row's
+    // listener. Reconcile just the hidden/fading shade rows at the handoff,
+    // using their current clips and alpha. Never replay a previous frame.
+    void onCenterClosed() {
+        if (batchCompositor == null || batchFailed || !notificationsEnabled.getAsBoolean()
+                || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return;
+        for (WeakReference<State> reference : states.values()) {
+            State state = reference.get();
+            if (state != null && state.notification && state.popup == null && state.observer != null
+                    && (!state.drawableRenderable || state.appliedAlpha < 255)) state.update();
+        }
+    }
+
     private void schedulePrewarmAttach() {
         if (prewarmAttachScheduled || batchCompositor == null || batchFailed) return;
         if (!(enabled.getAsBoolean() || notificationsEnabled.getAsBoolean())) return;
@@ -577,7 +589,7 @@ final class TileBackdropHooks {
         final Rect bounds = new Rect();
         final Rect clipRect = new Rect();
         final RectF visibleBounds = new RectF(), ancestorBounds = new RectF();
-        final Matrix toAncestor = new Matrix(), fromAncestor = new Matrix();
+        final BackdropTransform transform = new BackdropTransform();
         final RectF appliedClip = new RectF();
         final RectF clipHole = new RectF(), appliedHole = new RectF();
         final float[] holeRadii = new float[4], appliedHoleRadii = new float[4];
@@ -744,7 +756,7 @@ final class TileBackdropHooks {
             }
             bounds.set(popup.bounds);
             updateVisibleBounds(view);
-            if (visibleBounds.isEmpty() || !popup.mapToWindow(view, toAncestor, visibleBounds)) {
+            if (visibleBounds.isEmpty() || !popup.mapToWindow(view, transform.toAncestor(), visibleBounds)) {
                 remove(view);
                 return;
             }
@@ -1095,27 +1107,16 @@ final class TileBackdropHooks {
             clipHole.setEmpty(); java.util.Arrays.fill(holeRadii,0f);
             if (view.getClipBounds(clipRect)) intersectClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom);
             mediaClipCount=0;
-            boolean hasTransform = false;
-            float offsetX = 0f, offsetY = 0f;
+            transform.reset();
             if(media) {
                 Rect transitionClip=(Rect)transitionBounds.get(view);
                 intersectClip(transitionClip.left,transitionClip.top,transitionClip.right,transitionClip.bottom);
             }
             for (View child=view; child.getParent() instanceof View ancestor; child=ancestor) {
-                Matrix childMatrix = child.getMatrix();
-                int dx = child.getLeft() - ancestor.getScrollX();
-                int dy = child.getTop() - ancestor.getScrollY();
-                if (!hasTransform && childMatrix.isIdentity()) {
-                    offsetX += dx;
-                    offsetY += dy;
-                } else {
-                    if (!hasTransform) {
-                        toAncestor.setTranslate(offsetX, offsetY);
-                        hasTransform = true;
-                    }
-                    toAncestor.postConcat(childMatrix);
-                    toAncestor.postTranslate(dx, dy);
-                    if (!toAncestor.invert(fromAncestor)) { visibleBounds.setEmpty(); return; }
+                if (!transform.advance(child.getMatrix(), child.getLeft() - ancestor.getScrollX(),
+                        child.getTop() - ancestor.getScrollY())) {
+                    visibleBounds.setEmpty();
+                    return;
                 }
                 if ((notification || media) && notificationOutline.isInstance(ancestor)
                         && (Boolean)rowNeedsClip.invoke(ancestor,child)) {
@@ -1124,8 +1125,7 @@ final class TileBackdropHooks {
                     if (path==null) path=(Path)rowClip.invoke(ancestor,false);
                     if (path.isEmpty()) {visibleBounds.setEmpty();return;}
                     path.computeBounds(ancestorBounds,true);
-                    if (hasTransform) fromAncestor.mapRect(ancestorBounds);
-                    else ancestorBounds.offset(-offsetX, -offsetY);
+                    transform.toLocal(ancestorBounds);
                     if(notification)NotificationBackdropGeometry.clipSides(bounds,ancestorBounds.left,ancestorBounds.right);
                     intersectClip(ancestorBounds.left,ancestorBounds.top,ancestorBounds.right,ancestorBounds.bottom);
                     if (bounds.isEmpty()) {visibleBounds.setEmpty();return;}
@@ -1139,7 +1139,7 @@ final class TileBackdropHooks {
                         stackLayer = stackPreview.layerFor(stack, child);
                     if (stackClipping.getBoolean(ancestor))
                         mapClip(stackClipLeft.getInt(ancestor),stackClipTop.getInt(ancestor),
-                                stackClipRight.getInt(ancestor),stackClipBottom.getInt(ancestor),hasTransform,offsetX,offsetY);
+                                stackClipRight.getInt(ancestor),stackClipBottom.getInt(ancestor));
                 }
                 if(media){
                     if(notificationStack.isInstance(ancestor)&&stackClipping.getBoolean(ancestor)){
@@ -1147,21 +1147,20 @@ final class TileBackdropHooks {
                         if(path.isEmpty()){visibleBounds.setEmpty();return;}
                         path.computeBounds(ancestorBounds,true);
                         float[] radii=(float[])stackMediaRadii.get(ancestor);
-                        addMediaClip(ancestorBounds.left,ancestorBounds.top,ancestorBounds.right,ancestorBounds.bottom,radii[0],radii[4],hasTransform,offsetX,offsetY);
+                        addMediaClip(ancestorBounds.left,ancestorBounds.top,ancestorBounds.right,ancestorBounds.bottom,radii[0],radii[4]);
                     }
                     if(transitionClass.isInstance(ancestor)){
-                        Rect clip=(Rect)transitionBounds.get(ancestor);mapClip(clip.left,clip.top,clip.right,clip.bottom,hasTransform,offsetX,offsetY);
+                        Rect clip=(Rect)transitionBounds.get(ancestor);mapClip(clip.left,clip.top,clip.right,clip.bottom);
                     }
                     if(mediaContainerClass.isInstance(ancestor)){
-                        addMediaClip(0,0,ancestor.getWidth(),mediaClipHeight.getInt(ancestor),mediaContainerRadius.getFloat(ancestor),hasTransform,offsetX,offsetY);
+                        addMediaClip(0,0,ancestor.getWidth(),mediaClipHeight.getInt(ancestor),mediaContainerRadius.getFloat(ancestor));
                     }
                     if(ancestor.getClipToOutline()&&ancestor.getOutlineProvider()!=null){
                         outline.setEmpty();ancestor.getOutlineProvider().getOutline(ancestor,outline);
-                        if(outline.getRect(clipRect))addMediaClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom,Math.max(0,outline.getRadius()),hasTransform,offsetX,offsetY);
+                        if(outline.getRect(clipRect))addMediaClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom,Math.max(0,outline.getRadius()));
                     }
                 }
 
-                if (popup == null && mzQsContainer.isInstance(ancestor)) mapClip(0,0,ancestor.getWidth(),ancestor.getHeight(),hasTransform,offsetX,offsetY);
                 if (popup == null && qsContainer.isInstance(ancestor)) {
                     Path path = (Path)fancyClipPath.get(ancestor);
                     if (!path.isEmpty()) {
@@ -1169,29 +1168,17 @@ final class TileBackdropHooks {
 
                         clipHole.offset(0,-ancestor.getTranslationY());
                         float radius = ((float[])fancyClipRadii.get(ancestor))[0];
-                        if (hasTransform) {
-                            fromAncestor.mapRect(clipHole);
-                            holeRadii[0]=radius; holeRadii[1]=0f;
-                            holeRadii[2]=0f; holeRadii[3]=radius;
-                            fromAncestor.mapVectors(holeRadii);
-                            holeRadii[0]=Math.abs(holeRadii[0]); holeRadii[3]=Math.abs(holeRadii[3]);
-                        } else {
-                            clipHole.offset(-offsetX, -offsetY);
-                            holeRadii[0]=radius; holeRadii[1]=0f;
-                            holeRadii[2]=0f; holeRadii[3]=radius;
-                        }
+                        transform.toLocal(clipHole);
+                        holeRadii[0] = holeRadii[3] = radius;
+                        holeRadii[1] = holeRadii[2] = 0f;
+                        transform.localVectors(holeRadii);
+                        holeRadii[0] = Math.abs(holeRadii[0]);
+                        holeRadii[3] = Math.abs(holeRadii[3]);
                     }
                 }
-                if (ancestor instanceof ViewGroup group) {
-                    if (group.getClipChildren()) mapClip(0,0,ancestor.getWidth(),ancestor.getHeight(),hasTransform,offsetX,offsetY);
-                    // ViewGroup only clips to padding when at least one inset exists.
-                    // A zero-height, unclipped shade wrapper must not erase a popup.
-                    if (group.getClipToPadding() && (popup == null || group.getPaddingLeft() != 0
-                            || group.getPaddingTop() != 0 || group.getPaddingRight() != 0 || group.getPaddingBottom() != 0))
-                        mapClip(ancestor.getPaddingLeft(),ancestor.getPaddingTop(),
-                            ancestor.getWidth()-ancestor.getPaddingRight(),ancestor.getHeight()-ancestor.getPaddingBottom(),hasTransform,offsetX,offsetY);
-                }
-                if (ancestor.getClipBounds(clipRect)) mapClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom,hasTransform,offsetX,offsetY);
+                if (ancestor instanceof ViewGroup group)
+                    transform.clipGroup(visibleBounds, group, popup == null && mzQsContainer.isInstance(group));
+                if (ancestor.getClipBounds(clipRect)) mapClip(clipRect.left,clipRect.top,clipRect.right,clipRect.bottom);
                 if (visibleBounds.isEmpty()) return;
             }
             if (notification && tileData.stackLayer != stackLayer) tileData.stackLayer = stackLayer;
@@ -1202,30 +1189,25 @@ final class TileBackdropHooks {
             }
             if (popup != null) {
                 intersectClip(popup.clip.left, popup.clip.top, popup.clip.right, popup.clip.bottom);
-                if (!hasTransform) toAncestor.setTranslate(offsetX, offsetY);
             }
         }
-        private void addMediaClip(float left,float top,float right,float bottom,float radius,boolean hasTransform,float offsetX,float offsetY) {
-            addMediaClip(left,top,right,bottom,radius,radius,hasTransform,offsetX,offsetY);
+        private void addMediaClip(float left,float top,float right,float bottom,float radius) {
+            addMediaClip(left,top,right,bottom,radius,radius);
         }
-        private void addMediaClip(float left,float top,float right,float bottom,float topRadius,float bottomRadius,boolean hasTransform,float offsetX,float offsetY) {
-            mapClip(left,top,right,bottom,hasTransform,offsetX,offsetY);
+        private void addMediaClip(float left,float top,float right,float bottom,float topRadius,float bottomRadius) {
+            mapClip(left,top,right,bottom);
             if(topRadius<=0&&bottomRadius<=0)return;
             // Refuse an incomplete mask rather than leaking a filter outside native clipping.
             if(mediaClipCount>=mediaClips.length){visibleBounds.setEmpty();return;}
             RectF clip=mediaClips[mediaClipCount];clip.set(left,top,right,bottom);
-            if (hasTransform) fromAncestor.mapRect(clip);
-            else clip.offset(-offsetX, -offsetY);
+            transform.toLocal(clip);
             float[] radii=mediaClipRadii[mediaClipCount++];
             for(int i=0;i<2;i++){
                 float radius=Math.max(0,i==0?topRadius:bottomRadius);
-                if (hasTransform) {
-                    mappedMediaRadius[0]=radius;mappedMediaRadius[1]=radius;
-                    fromAncestor.mapVectors(mappedMediaRadius);
-                    radii[i*2]=Math.abs(mappedMediaRadius[0]);radii[i*2+1]=Math.abs(mappedMediaRadius[1]);
-                } else {
-                    radii[i*2]=radius;radii[i*2+1]=radius;
-                }
+                mappedMediaRadius[0] = mappedMediaRadius[1] = radius;
+                transform.localVectors(mappedMediaRadius);
+                radii[i * 2] = Math.abs(mappedMediaRadius[0]);
+                radii[i * 2 + 1] = Math.abs(mappedMediaRadius[1]);
             }
         }
         private boolean updateMediaUniforms() {
@@ -1256,14 +1238,8 @@ final class TileBackdropHooks {
             }
             return changed;
         }
-        private void mapClip(float left,float top,float right,float bottom,boolean hasTransform,float offsetX,float offsetY) {
-            if (hasTransform) {
-                ancestorBounds.set(left,top,right,bottom);
-                fromAncestor.mapRect(ancestorBounds);
-                intersectClip(ancestorBounds.left,ancestorBounds.top,ancestorBounds.right,ancestorBounds.bottom);
-            } else {
-                intersectClip(left - offsetX, top - offsetY, right - offsetX, bottom - offsetY);
-            }
+        private void mapClip(float left, float top, float right, float bottom) {
+            transform.intersect(visibleBounds, left, top, right, bottom);
         }
         private void intersectClip(float left,float top,float right,float bottom) {
             if (left>=right || top>=bottom || !visibleBounds.intersect(left,top,right,bottom))
