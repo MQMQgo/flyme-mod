@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.database.Cursor;
 import android.os.Bundle;
@@ -102,7 +103,13 @@ public final class HeadsUpCheckTest {
     }
 
     @Test public void filteredBroadcastAndDeferredSettingsObserverStillGetOneResult() {
+        // Robolectric accepts either the packaged manifest grant or a process grant.
+        // Model a sender without either, even when UI tests load the real app resources.
+        install(app.getPackageName(), Process.myUid());
         shadowOf(app).denyPermissions(HeadsUpCheck.PERMISSION);
+        assertEquals(PackageManager.PERMISSION_DENIED,
+                app.getPackageManager().checkPermission(HeadsUpCheck.PERMISSION, app.getPackageName()));
+        assertEquals(PackageManager.PERMISSION_DENIED, app.checkSelfPermission(HeadsUpCheck.PERMISSION));
         HeadsUpCheck.register(app, () -> { throw new AssertionError("Missing signature permission"); });
         check();
         main.idleFor(Duration.ofSeconds(11));
